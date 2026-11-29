@@ -192,7 +192,7 @@ export const FALLBACK_CACHE = {
         name: "5 Class Pack",
         price: "$159.00",
         sessions: 5,
-        description: "Expires in 1 months",
+        description: "Expires in 2 months",
         sellOnline: true,
         requiresWaiver: true,
         requiresTerms: false
@@ -204,7 +204,7 @@ export const FALLBACK_CACHE = {
         name: "10 Class Pack",
         price: "$279.00",
         sessions: 10,
-        description: "Expires in 1 months",
+        description: "Expires in 2 months",
         sellOnline: true,
         requiresWaiver: true,
         requiresTerms: false
