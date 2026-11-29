@@ -3030,6 +3030,11 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
       setPromoState({ type: "success", message: "SAVE30 applied — $30 off your first month. Included in the amount due today." });
       return;
     }
+    if (isContract) {
+      setAppliedPromo("");
+      setPromoState({ type: "error", message: "This code is not available for this membership. Choose an eligible Black Friday three-month membership to use SAVE30." });
+      return;
+    }
     if (!CLASS_PACK_PROMO_CODES.has(code)) {
       setAppliedPromo("");
       setPromoState({ type: "error", message: "That promo code is invalid." });
@@ -3229,6 +3234,31 @@ const payload = isContract
               </div>
             ) : (
               <>
+                {promoEligible || isContract ? (
+                  <div className="payment-safe-box">
+                    <label className="payment-safe-field">
+                      <span>Promo code</span>
+                      <div style={{ display: "flex", gap: "8px" }}>
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          placeholder="Enter promo code"
+                          value={promoInput}
+                          onChange={(e) => {
+                            setPromoInput(e.target.value.toUpperCase());
+                            setAppliedPromo("");
+                            setPromoState({ type: "", message: "" });
+                          }}
+                          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyPromo(); } }}
+                        />
+                        <button className="payment-add-card" type="button" onClick={applyPromo} disabled={isLoading}>Apply</button>
+                      </div>
+                    </label>
+                    {isContract && !membershipPromoEligible && isBlackFridaySaleActive() ? <p className="payment-safe-note">SAVE30 is available on Black Friday three-month memberships. <a href="/black-friday#memberships">View membership deals</a></p> : null}
+                    {promoState.message ? <p className={`form-status ${promoState.type}`}>{promoState.message}</p> : null}
+                  </div>
+                ) : null}
+
                 <div className="payment-safe-box">
                   {cardsLoaded && savedCards.length > 0 ? (
                     <>
@@ -3273,29 +3303,7 @@ const payload = isContract
                   )}
                 </div>
 
-                {promoEligible || membershipPromoEligible ? (
-                  <div className="payment-safe-box">
-                    <label className="payment-safe-field">
-                      <span>Promo code</span>
-                      <div style={{ display: "flex", gap: "8px" }}>
-                        <input
-                          type="text"
-                          autoComplete="off"
-                          placeholder="Enter promo code"
-                          value={promoInput}
-                          onChange={(e) => {
-                            setPromoInput(e.target.value.toUpperCase());
-                            setAppliedPromo("");
-                            setPromoState({ type: "", message: "" });
-                          }}
-                          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyPromo(); } }}
-                        />
-                        <button className="payment-add-card" type="button" onClick={applyPromo} disabled={isLoading}>Apply</button>
-                      </div>
-                    </label>
-                    {promoState.message ? <p className={`form-status ${promoState.type}`}>{promoState.message}</p> : null}
-                  </div>
-                ) : null}
+
 
    {isContract ? (
   <div className="agreement-box">
