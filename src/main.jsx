@@ -2434,7 +2434,7 @@ function NewClientCheckout({ item, returnTo, onClose, onCreated }) {
           <div>
             <p className="purchase-modal-price">{item.price}{item.kind === "contract" ? <small className="pricing-price-period">per month</small> : null}</p>
             <h3 className="purchase-modal-name" id="new-client-checkout-title">{item.name}</h3>
-            {isAnyClassPack(item) ? <p className="payment-safe-note">{CLASS_PACK_EXPIRY_TEXT}</p> : null}
+            {isAnyClassPack(item) ? <p className="payment-safe-note">{classPackExpiryText(item)}</p> : null}
           </div>
           <button className="cart-close" type="button" onClick={onClose} disabled={isSubmitting} aria-label="Close"><X size={20} strokeWidth={1.7} /></button>
         </div>
@@ -2851,7 +2851,11 @@ function isPromoEligibleClassPack(item) {
   return name === "5 class pack" || name === "10 class pack";
 }
 
-const CLASS_PACK_EXPIRY_TEXT = "Expires 2 months after purchase";
+function classPackExpiryText(item) {
+  const name = `${item?.name || ""} ${item?.sourceName || ""}`;
+  const isFivePack = /\b5[\s-]*class[\s-]*pack\b/i.test(name);
+  return isFivePack ? "Expires 1 month after purchase" : "Expires 2 months after purchase";
+}
 
 function isAnyClassPack(item) {
   const name = String(item?.name || item?.sourceName || "")
@@ -3124,7 +3128,7 @@ const payload = isContract
           {blackFridayBilling ? <p className="pricing-card-desc">{blackFridayBilling}</p> : null}
           {details?.waiverAllowance ? <p className="pricing-card-perks"><strong>Monthly waivers</strong>{details.waiverAllowance}</p> : null}
           {category.key === "classPacks" ? (
-  <p className="pricing-card-expiry">{CLASS_PACK_EXPIRY_TEXT}</p>
+  <p className="pricing-card-expiry">{classPackExpiryText(item)}</p>
 ) : null}
           {category.key === "memberships" ? (
             <button className="membership-details-trigger" type="button" onClick={() => setShowDetails(true)}>
@@ -3219,7 +3223,7 @@ const payload = isContract
                   {category.key === "memberships" && item.price ? <small className="pricing-price-period">per month</small> : null}
                 </p>
                 <h3 className="purchase-modal-name">{titleLines.join(" · ")}</h3>
-                {category.key === "classPacks" || isAnyClassPack(item) ? <p className="payment-safe-note">{CLASS_PACK_EXPIRY_TEXT}</p> : null}
+                {category.key === "classPacks" || isAnyClassPack(item) ? <p className="payment-safe-note">{classPackExpiryText(item)}</p> : null}
               </div>
               <button className="cart-close" type="button" onClick={closeModal} aria-label="Close"><X size={20} strokeWidth={1.7} /></button>
             </div>
@@ -3460,7 +3464,7 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
               <div className="cart-item-info">
                 <p className="cart-item-name">{item.name}</p>
                 <p className="cart-item-price">{item.price}</p>
-                {isAnyClassPack(item) ? <p className="payment-safe-note">{CLASS_PACK_EXPIRY_TEXT}</p> : null}
+                {isAnyClassPack(item) ? <p className="payment-safe-note">{classPackExpiryText(item)}</p> : null}
               </div>
               <div className="cart-item-qty">
                 <button type="button" className="cart-qty-btn" onClick={() => cart.updateQty(item.id, item.kind, item.quantity - 1)} aria-label="Decrease"><Minus size={13} strokeWidth={2} /></button>
