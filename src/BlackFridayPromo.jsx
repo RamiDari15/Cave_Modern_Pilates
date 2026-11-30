@@ -44,7 +44,7 @@ export function BlackFridayHomeBand() {
   return <section className="bf-home" aria-labelledby="bf-home-title">
     <div className="bf-home-inner">
       <div className="bf-home-head">
-        <p className="bf-eyebrow">Cave Modern Pilates · November 23–30</p>
+        <p className="bf-eyebrow">Cave Modern Pilates · November 23–December 4</p>
         <h2 id="bf-home-title">Black Friday <em>Sale</em></h2>
         <p className="bf-home-lede">Our best price of the year for new clients, plus a deal on every class pack and membership.</p>
         <div className="bf-home-actions">

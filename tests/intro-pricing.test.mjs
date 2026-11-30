@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { introPrice, quoteIntroCart } from '../server/introPricing.mjs';
-const now = Date.parse('2026-11-30T23:59:59-06:00');
+const now = Date.parse('2026-12-04T23:59:59-06:00');
 const services = [{ Id: 100066, OnlinePrice: 65, SellOnline: true }];
 const items = [{ id: '100066', kind: 'service', quantity: 1, price: 1 }];
-test('intro switches at midnight Central Dec 1 and rejects old99', () => {
+test('intro switches at midnight Central Dec 5 and rejects old99', () => {
   assert.equal(introPrice(services[0], now), 59);
   assert.equal(introPrice(services[0], now + 1000), 65);
   assert.throws(() => introPrice({ ...services[0], OnlinePrice: 99 }, now));
@@ -28,7 +28,7 @@ test('fails closed on unavailable quote and incorrect totals', async () => {
   await assert.rejects(quoteIntroCart({ items, services, now, quote: async () => { throw new Error('offline'); } }));
   await assert.rejects(quoteIntroCart({ items, services, now, quote: async () => ({ ShoppingCart: { GrandTotal: 53 } }) }));
 });
-test('no discount after November30', async () => {
+test('no discount after December4', async () => {
   const r = await quoteIntroCart({ items, services, now: now + 1000, quote: async cart => {
     assert.equal(cart[0].DiscountAmount, 0); return { ShoppingCart: { GrandTotal: 65 } };
   }});

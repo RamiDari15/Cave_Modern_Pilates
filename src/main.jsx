@@ -902,9 +902,9 @@ function App() {
 
   return (
     <div className={shellClass}>
-      {showBlackFridayPromo ? <a className="intro-announcement black-friday-announcement" href="/black-friday" aria-label="Black Friday: The Cave Intro $59 for 14 days unlimited. Ends November 30. Shop the sale.">
+      {showBlackFridayPromo ? <a className="intro-announcement black-friday-announcement" href="/black-friday" aria-label="Black Friday: The Cave Intro $59 for 14 days unlimited. Ends December 4. Shop the sale.">
         <span className="black-friday-announcement-badge">Black Friday</span>
-        <span className="black-friday-announcement-copy"><strong>The Cave Intro $59 · 14 days unlimited</strong><span className="black-friday-announcement-detail"> · pack &amp; membership deals · ends Nov 30</span></span>
+        <span className="black-friday-announcement-copy"><strong>The Cave Intro $59 · 14 days unlimited</strong><span className="black-friday-announcement-detail"> · pack &amp; membership deals · ends Dec 4</span></span>
         <span className="intro-announcement-link">Shop the sale <span aria-hidden="true">↗</span></span>
       </a> : showIntroPromo ? <a className="intro-announcement" href={`${ROUTES.newbie}?offer=intro`}><span>New here? <strong>14 days unlimited · {compactPrice(introOffer.price)}</strong></span><span className="intro-announcement-link">Get the intro <span aria-hidden="true">↗</span></span></a> : null}
       <Header
@@ -1458,7 +1458,7 @@ function getHomePricingPreview(store, memberships) {
   const visibleClassPacks = classPacks.filter((item) => !String(item.name).toLowerCase().includes("training"));
 
   return [
-    ...(isBlackFridayVisible() ? [{ title: "Black Friday", image: blackFridayImage, description: "Newbie, class pack, and membership deals. November 23–30.", label: "Black Friday offers", href: "/black-friday", priceLabel: isBlackFridaySaleActive() ? "Shop the offers" : "Opens November 23", items: [] }] : []),
+    ...(isBlackFridayVisible() ? [{ title: "Black Friday", image: blackFridayImage, description: "Newbie, class pack, and membership deals. November 23–December 4.", label: "Black Friday offers", href: "/black-friday", priceLabel: isBlackFridaySaleActive() ? "Shop the offers" : "Opens November 23", items: [] }] : []),
     {
       title: "New Client",
       image: newbieSquare,
