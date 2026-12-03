@@ -3,12 +3,12 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: none; shared safety documentation completed.
+- Active task: client class milestones on /account (Claude, PR from claude/project-thread-8cllwy), waiting on Rami's review.
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
-## Latest change
-- 2026-12-03 (PR #27, branch claude/project-thread-l6t56k, open, not merged; waiting on Rami): challenge practice board and staff breakdown.
+## Challenge practice board and members-only rule — 2026-12-03 (PR #27)
+- Branch claude/project-thread-l6t56k; Rami approved merging #26 and #27 together (2026-12-03). Merged after #26 (1f37bed).
   - `/challenge?practice=1`: member leaderboard scored with the real Dec 6–20 rules on the last 30 days of real classes, any phase, own cache, "Practice run" note, noindex, not linked.
   - `/api/leaderboard?practice=1&audit=1` (`&format=csv`): front desk session only; per client Mindbody ID, name, member, position, points, reformer/stretch classes, no-shows, late cancels, visits; plus unscored class names. Without `practice=1` it breaks down the real board.
   - Checks: npm test 240/240, npm run build pass; GitHub Website tests + Website build pass; local render of practice page (desktop/phone, mocked API).
@@ -17,6 +17,17 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
   - Rami decided 2026-12-03: intro clients are not members for the member leaderboard. Commit 2a0b380: Active clients are checked with /client/activeclientmemberships (cached 30 min); intro/newbie/new client/first time/starter/trial plans are ignored; intro clients keep Countdown progress. A failed lookup falls back to Mindbody Active status and logs [leaderboard]. npm test 241/241, build pass. Preview check (commit with request.clientId fix + public memberCheck counts): practice board memberCheck active 80, members 80, failed 0, so lookups work and no current Active client is intro-only (Yasmian R. bought an Unlimited 3-month contract on 11/29). Cold practice build ~32 s (139 rosters + 80 membership lookups), then cached.
   - Rami's "21 classes" question (2026-12-03): Jenine M. 21 points = 18 reformer days + 3 same-day stretch (22 Mindbody visits incl. a duplicate 11/05 stretch); Neveen H. 14 points = 14 reformer classes. Points, not classes, are shown.
   - App: No app change needed (website-only staff tools).
+
+## Client class milestones on /account — 2026-12-03 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-8cllwy, based on main 94efb72. Rami must approve before merge.
+- New "Your Milestones" card on /account: total classes taken (animated count-up), next-goal ring, gold progress bar from the last milestone to the next, a sliding milestone ladder (up to 2 reached, the next goal, 2 after, then an open-ended "And beyond" step so it never looks capped at 200) with reached dates, "your 25th class is booked for ..." when the milestone class is already booked, and a banner plus one-time confetti (per device) for a milestone reached in the last 14 days. Respects reduced-motion.
+- Client ladder: 10, 25, 50, 100, 150, 200, then every 50 (src/milestones.js CLIENT_MILESTONES). Matches the Klaviyo 10/25/50/100 milestone emails. The staff /front-desk ladder (5, 10, 25, 50, 75, 100, every 25) is unchanged.
+- Data: GET /api/client/milestones (signed-in only, new Vercel wrapper api/client/milestones.js). Reuses the front desk counting rule (Mindbody /client/clientvisits minus cancelled, late-cancelled and missed; studio time America/Chicago) and its 10-minute per-client visit cache. Loaded separately so it never slows the rest of the account page; on failure the card says the count is unavailable.
+- Checks: npm test 243/243 pass (5 new in tests/client-milestones.test.mjs, mocked Mindbody); npm run build passes. Browser check with mocked API on the built site at 1280px and 390px: 0, 23, 25 (recent) and 212 classes, no console errors, no horizontal scroll.
+- Count rule spot-checked read-only against Mindbody staff visit history on 2026-12-03 for 3 clients (50, 92 and 10 in the 11/30 front desk snapshot): Mindbody showed 51, 94 and 11 classes signed in through 12/2 with late cancels excluded, which matches the snapshot plus the classes since. Not verified: the live endpoint on the Vercel preview. Spot-check 2-3 clients against Mindbody on the preview before merging.
+- App impact: matching app change suggested (handoff prompt in the PR).
+
+## Earlier change
 - 2026-12-03: Added AGENTS.md and CLAUDE.md entry points, shared safety workflow, and mandatory app handoff guidance.
 - Scope: documentation only; no website application, Mindbody, Klaviyo, or app settings changed.
 - Verification: documentation diff review and git diff --check. No new application behavior to test.

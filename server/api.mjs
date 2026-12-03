@@ -15,7 +15,7 @@ import { getGuestPassPeriod } from "../src/guestPass.js";
 import { isBlackFridaySaleActive, isBlackFridayServiceReady, isBlackFridayOffer, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible } from "../src/promotionWindows.js";
 import { cartPurchaseEvents, buildMetaEvent, recordConversion } from "./adConversions.mjs";
 import { supportedMembershipQuote, membershipQuoteMatches, normalizeMindbodyContract } from "./contract-catalog.mjs";
-import { handleFrontDeskRequest, hasFrontDeskSession } from "./frontDesk.mjs";
+import { clientMilestones, handleFrontDeskRequest, hasFrontDeskSession } from "./frontDesk.mjs";
 import { handleLeaderboardRequest } from "./leaderboard.mjs";
 
 function confirmedPurchaseTotal(result) {
@@ -2060,6 +2060,43 @@ return true;
       });
       return true;
     }
+
+  if (path === "/api/client/milestones") {
+    if (request.method !== "GET") {
+      response.setHeader("Allow", "GET");
+      sendJson(response, 405, { message: "Method not allowed." });
+      return true;
+    }
+
+    const session = await readHydratedSession(request, response);
+
+    if (!session?.accessToken && !session?.consumerIdentityToken && session?.authMode !== "created-client") {
+      sendJson(response, 401, { message: "Please sign in first." });
+      return true;
+    }
+
+    let clientId = session.clientId || "";
+    const sessionEmail = session.user?.email || session.user?.username || "";
+
+    if (!clientId && sessionEmail) {
+      const found = await findMindbodyClientByEmail(sessionEmail).catch(() => null);
+      if (found?.clientId) clientId = found.clientId;
+    }
+
+    if (!clientId) {
+      sendJson(response, 200, { ok: true, clientLinked: false, data: null });
+      return true;
+    }
+
+    try {
+      const data = await clientMilestones(clientId, frontDeskDependencies());
+      sendJson(response, 200, { ok: true, clientLinked: true, data });
+    } catch (error) {
+      console.warn("[milestones] Could not load class history:", error.message);
+      sendJson(response, 502, { message: "Your class history is unavailable right now." });
+    }
+    return true;
+  }
 
   if (path === "/api/client/dashboard") {
   const session = await readHydratedSession(request, response);

@@ -52,6 +52,7 @@ import qahwaPartnerLogo from "../assets/local-partner-the-qahwa.png";
 import houseOfLalaPartnerLogo from "../assets/local-partner-house-of-lala.png";
 import "./styles.css";
 import { ChallengePage } from "./leaderboard.jsx";
+import ClassMilestones from "./ClassMilestones.jsx";
 
 const ROUTES = {
   home: "/",
@@ -4251,6 +4252,7 @@ function AccountPage({ clientSession, setClientSession, bookingUrl, isSessionLoa
   const [dashboard, setDashboard] = useState(null);
   const [dashboardLoading, setDashboardLoading] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [milestones, setMilestones] = useState({ status: "loading", data: null });
   const accountLoadedRef = useRef(false);
 
   useMonthlyGuestPassRefresh(clientSession, dashboard?.monthlyGuestPass, async (isActive) => {
@@ -4281,6 +4283,16 @@ function AccountPage({ clientSession, setClientSession, bookingUrl, isSessionLoa
 
     setAccountLoading(true);
     setDashboardLoading(true);
+
+    // Loaded on its own so a long class history never slows the rest of the page.
+    apiRequest("/api/client/milestones")
+      .then((result) => {
+        if (!isMounted) return;
+        setMilestones(result?.data ? { status: "ready", data: result.data } : { status: "hidden", data: null });
+      })
+      .catch(() => {
+        if (isMounted) setMilestones({ status: "error", data: null });
+      });
 
     Promise.all([
       apiRequest("/api/account/me").catch(() => null),
@@ -4427,6 +4439,8 @@ function AccountPage({ clientSession, setClientSession, bookingUrl, isSessionLoa
           )}
         </>
       )}
+
+      <ClassMilestones state={milestones} clientKey={accountData?.clientId || user.id || user.email} scheduleHref={bookingUrl} />
 
       <KlaviyoSignupCard variant="account" />
 

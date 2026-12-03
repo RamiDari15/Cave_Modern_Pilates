@@ -1,0 +1,542 @@
+/* Client class milestones on /account. Dark glass card like the other account
+   cards, with the gold used on the Countdown/leaderboard page. */
+
+@property --cm-p {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.cm-section {
+  --cm-gold: linear-gradient(140deg, #fff3c4 0%, #e9c46a 28%, #b8892b 58%, #f6dc8c 82%, #a8771f 100%);
+  --cm-gold-flat: #e9c46a;
+  --cm-mint: #71c7a7;
+  --cm-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  position: relative;
+  display: grid;
+  gap: 26px;
+  overflow: hidden;
+  padding: clamp(24px, 3.4vw, 40px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 20px;
+  color: var(--white);
+  background: rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(8px);
+  isolation: isolate;
+}
+
+.cm-section.has-recent {
+  border-color: rgba(233, 196, 106, 0.42);
+}
+
+.cm-kicker {
+  margin: 0 0 14px;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.cm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 28px;
+}
+
+.cm-count {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.cm-count-num {
+  background: linear-gradient(100deg, #fbfbfa 0%, #fbfbfa 40%, #f3d98c 50%, #fbfbfa 60%, #fbfbfa 100%);
+  background-size: 250% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: clamp(4rem, 9vw, 7rem);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.05em;
+  line-height: 0.9;
+}
+
+
+.cm-count-label {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 1.05rem;
+}
+
+.cm-headline {
+  margin: 16px 0 0;
+  color: var(--white);
+  font-size: clamp(1.1rem, 1.8vw, 1.35rem);
+  line-height: 1.35;
+}
+
+.cm-booked,
+.cm-since,
+.cm-sub {
+  margin: 8px 0 0;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.cm-booked {
+  color: var(--cm-mint);
+}
+
+.cm-since {
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 0.84rem;
+}
+
+/* Next-goal ring */
+.cm-ring {
+  --cm-p: 0;
+  position: relative;
+  flex: 0 0 auto;
+  width: clamp(124px, 15vw, 168px);
+  aspect-ratio: 1;
+  padding: 9px;
+  border-radius: 50%;
+  background: conic-gradient(from -90deg, #f6dc8c 0turn, #e9c46a calc(var(--cm-p) * 0.6turn), #b8892b calc(var(--cm-p) * 1turn), rgba(255, 255, 255, 0.1) calc(var(--cm-p) * 1turn));
+  transition: --cm-p 1.9s var(--cm-ease) 0.3s;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+
+.cm-ring-inner {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  border-radius: 50%;
+  background: #141614;
+  text-align: center;
+}
+
+.cm-ring-value {
+  font-size: clamp(2rem, 3.6vw, 2.8rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+
+.cm-ring-label {
+  margin-top: 6px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* Recent milestone banner */
+.cm-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+  border: 1px solid rgba(233, 196, 106, 0.35);
+  border-radius: 16px;
+  background: rgba(233, 196, 106, 0.08);
+  animation: cm-rise 700ms var(--cm-ease) 400ms both;
+}
+
+.cm-banner strong {
+  display: block;
+  color: #f6dc8c;
+  font-size: 1rem;
+}
+
+.cm-banner span:not(.cm-banner-medal) {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 0.86rem;
+}
+
+.cm-banner-medal {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  color: #2a1f08;
+  background: var(--cm-gold);
+  font-weight: 800;
+  box-shadow: 0 0 0 4px rgba(233, 196, 106, 0.18);
+}
+
+/* Progress bar */
+.cm-bar-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.cm-bar-track {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.cm-bar-fill {
+  position: relative;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #a8771f 0%, #e9c46a 55%, #fff3c4 100%);
+  transition: width 1.9s var(--cm-ease) 0.3s;
+  box-shadow: 0 0 18px rgba(233, 196, 106, 0.45);
+}
+
+.cm-bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.55) 50%, rgba(255, 255, 255, 0) 70%);
+  background-size: 220% 100%;
+  background-position: 160% 0;
+}
+
+
+.cm-bar-tip {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fffaf0;
+  transform: translateY(-50%);
+  box-shadow: 0 0 12px 4px rgba(255, 243, 196, 0.8);
+  opacity: 0.9;
+}
+
+
+/* Milestone ladder */
+.cm-ladder {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cm-step {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+/* Connector between medallions */
+.cm-step:not(:first-child)::before,
+.cm-step:not(:first-child)::after {
+  content: "";
+  position: absolute;
+  top: 27px;
+  right: calc(50% + 34px);
+  left: calc(-50% + 34px);
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.cm-step:not(:first-child)::after {
+  background: linear-gradient(90deg, #b8892b, #f6dc8c);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 600ms var(--cm-ease);
+  transition-delay: calc(700ms + var(--cm-i) * 160ms);
+}
+
+.cm-section.is-in-view .cm-step.segment-filled::after {
+  transform: scaleX(1);
+}
+
+.cm-section.is-in-view .cm-step.is-next::after {
+  transform: scaleX(var(--cm-seg, 0));
+}
+
+.cm-medal {
+  --cm-p: 0;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.cm-section.is-in-view .cm-medal {
+  animation: cm-pop 640ms var(--cm-ease) both;
+  animation-delay: calc(500ms + var(--cm-i) * 160ms);
+}
+
+.cm-medal-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #141614;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.cm-step.is-reached .cm-medal {
+  background: var(--cm-gold);
+  box-shadow: 0 6px 22px rgba(233, 196, 106, 0.3);
+}
+
+.cm-step.is-reached .cm-medal-face {
+  background: var(--cm-gold);
+  color: #2a1f08;
+  font-weight: 800;
+}
+
+.cm-step.is-next .cm-medal {
+  background: conic-gradient(from -90deg, #e9c46a calc(var(--cm-p) * 1turn), rgba(255, 255, 255, 0.14) calc(var(--cm-p) * 1turn));
+  transition: --cm-p 1.6s var(--cm-ease) 1.4s;
+}
+
+.cm-step.is-next .cm-medal-face {
+  color: var(--white);
+}
+
+
+
+.cm-step-label {
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.76rem;
+  line-height: 1.3;
+}
+
+.cm-step.is-reached .cm-step-label {
+  color: rgba(246, 220, 140, 0.85);
+}
+
+.cm-step.is-next .cm-step-label {
+  color: var(--white);
+  font-weight: 600;
+}
+
+.cm-cta {
+  justify-self: start;
+  color: var(--black);
+  background: var(--white);
+  border-color: var(--white);
+}
+
+/* Confetti for a fresh milestone (once per device per milestone) */
+.cm-confetti {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cm-confetti span {
+  position: absolute;
+  top: -16px;
+  width: 7px;
+  height: 12px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: cm-fall 3.4s cubic-bezier(0.25, 0.6, 0.4, 1) forwards;
+}
+
+.cm-confetti span.is-wide {
+  width: 11px;
+  height: 6px;
+}
+
+/* Loading */
+.cm-skeleton {
+  border-radius: 12px;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0.06) 30%, rgba(255, 255, 255, 0.14) 50%, rgba(255, 255, 255, 0.06) 70%);
+  background-size: 220% 100%;
+  animation: cm-shimmer 1.6s linear infinite;
+}
+
+.cm-skeleton-count {
+  width: min(280px, 70%);
+  height: 76px;
+}
+
+.cm-skeleton-bar {
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes cm-pop {
+  0% { opacity: 0; transform: scale(0.6); }
+  70% { opacity: 1; transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes cm-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(233, 196, 106, 0.35); }
+  50% { box-shadow: 0 0 0 9px rgba(233, 196, 106, 0); }
+}
+
+@keyframes cm-shimmer {
+  0% { background-position: 160% 0; }
+  100% { background-position: -60% 0; }
+}
+
+@keyframes cm-sheen {
+  0%, 65% { background-position: 100% 0; }
+  100% { background-position: 0% 0; }
+}
+
+@keyframes cm-tip {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@keyframes cm-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+@keyframes cm-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes cm-fall {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--cm-drift), 460px, 0) rotate(var(--cm-spin)); }
+}
+
+@media (max-width: 760px) {
+  .cm-head {
+    align-items: flex-start;
+  }
+
+  .cm-ring {
+    width: 104px;
+    padding: 7px;
+  }
+
+  .cm-ring-value {
+    font-size: 1.7rem;
+  }
+
+  .cm-ring-label {
+    font-size: 0.58rem;
+  }
+
+  .cm-ladder {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 22px;
+  }
+
+  .cm-step:nth-child(3n + 1)::before,
+  .cm-step:nth-child(3n + 1)::after {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .cm-head {
+    gap: 12px;
+  }
+
+  .cm-ring {
+    width: 88px;
+    padding: 6px;
+  }
+
+  .cm-ring-value {
+    font-size: 1.4rem;
+  }
+
+  .cm-ring-label {
+    margin-top: 3px;
+    font-size: 0.5rem;
+    letter-spacing: 0.12em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-section *,
+  .cm-section *::before,
+  .cm-section *::after,
+  .cm-section {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .cm-medal {
+    opacity: 1;
+    transform: none;
+  }
+
+  .cm-confetti {
+    display: none;
+  }
+}
+
+/* Open-ended last step so the ladder never reads as capped */
+.cm-step-more::before {
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.22) 0 6px, transparent 6px 12px) !important;
+}
+
+.cm-step-more::after {
+  display: none;
+}
+
+.cm-step-more .cm-medal {
+  background: linear-gradient(140deg, rgba(246, 220, 140, 0.35), rgba(255, 255, 255, 0.08));
+}
+
+.cm-step-more .cm-medal-face {
+  background: rgba(20, 22, 20, 0.85);
+}
+
+.cm-more-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.cm-more-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #f6dc8c;
+  opacity: 0.35;
+}
+
+
+.cm-more-dots i:nth-child(2) { animation-delay: 0.2s !important; }
+.cm-more-dots i:nth-child(3) { animation-delay: 0.4s !important; }
+
+.cm-step-more .cm-step-label {
+  color: rgba(246, 220, 140, 0.7);
+}
+
+@keyframes cm-dot {
+  0%, 100% { opacity: 0.3; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
