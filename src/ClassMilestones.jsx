@@ -160,7 +160,7 @@ export default function ClassMilestones({ state, clientKey, scheduleHref }) {
   if (state.status === "loading") {
     return (
       <section className="cm-section is-loading" aria-busy="true" aria-label="Your class milestones">
-        <p className="kicker cm-kicker">Your Milestones</p>
+        <h2 className="cm-kicker">Your milestones</h2>
         <div className="cm-skeleton cm-skeleton-count" />
         <div className="cm-bar"><div className="cm-bar-track"><div className="cm-skeleton cm-skeleton-bar" /></div></div>
       </section>
@@ -170,7 +170,7 @@ export default function ClassMilestones({ state, clientKey, scheduleHref }) {
   if (state.status === "error" || !data) {
     return (
       <section className="cm-section" aria-label="Your class milestones">
-        <p className="kicker cm-kicker">Your Milestones</p>
+        <h2 className="cm-kicker">Your milestones</h2>
         <p className="cm-sub">Your class count isn't available right now. Check back in a few minutes.</p>
       </section>
     );
@@ -187,11 +187,10 @@ export default function ClassMilestones({ state, clientKey, scheduleHref }) {
       aria-label="Your class milestones"
     >
       {confetti && <Confetti />}
-      <div className="cm-glow" aria-hidden="true" />
 
       <div className="cm-head">
         <div className="cm-head-copy">
-          <p className="kicker cm-kicker">Your Milestones</p>
+          <h2 className="cm-kicker">Your milestones</h2>
           <div className="cm-count" aria-live="polite">
             <span className="cm-count-num">{count}</span>
             <span className="cm-count-label">{data.completedCount === 1 ? "class taken" : "classes taken"}</span>
@@ -203,7 +202,6 @@ export default function ClassMilestones({ state, clientKey, scheduleHref }) {
               {booked.className ? `, ${booked.className}` : ""}.
             </p>
           )}
-          {data.firstClassDate && <p className="cm-since">Since your first class on {formatDay(data.firstClassDate)}</p>}
         </div>
 
         <div className="cm-ring" style={{ "--cm-p": inView ? data.progress : 0 }} role="img" aria-label={`${percent}% of the way to ${data.nextMilestone} classes`}>
@@ -219,7 +217,7 @@ export default function ClassMilestones({ state, clientKey, scheduleHref }) {
           <span className="cm-banner-medal" aria-hidden="true">{recent.milestone}</span>
           <div>
             <strong>You hit {recent.milestone} classes!</strong>
-            <span>Reached on {formatDay(recent.date)}. The whole studio is cheering for you.</span>
+            <span>Reached on {formatDay(recent.date)}. Congratulations from all of us at Cave.</span>
           </div>
         </div>
       )}
