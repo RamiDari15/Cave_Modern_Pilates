@@ -2,7 +2,7 @@ import { sendGoogleDeletionMail } from "./deletionMail.mjs";
 import { deletionServices, completeDeletionRequest } from "./deletionRequests.mjs";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { isCancelledVisit } from "../src/bookingGuard.js";
-import { isMilestone, nextMilestone } from "../src/milestones.js";
+import { clientMilestoneProgress, isMilestone, nextMilestone } from "../src/milestones.js";
 import {
   CLIENT_FILTERS,
   CLIENT_SORTS,
@@ -945,6 +945,17 @@ async function clientDetail(clientId, deps) {
     milestones: visits.filter((visit) => visit.isMilestone),
     visits: visits.reverse()
   };
+}
+
+// Client-facing milestone progress for /account. Uses the same counting rule
+// and 10-minute visit cache as the front desk, so a signed-in client sees the
+// number staff see. One paged /client/clientvisits read per client per cache.
+export async function clientMilestones(clientId, deps) {
+  const token = await deps.getMindbodyActionToken("Client milestones");
+  const now = studioLocalNow();
+  const endDate = addDays(now.slice(0, 10), 60);
+  const summary = await clientVisitSummary(String(clientId), now, endDate, false, token, deps);
+  return clientMilestoneProgress([...summary.byClassId.values()], now);
 }
 
 async function searchClients(query, fresh, deps) {
