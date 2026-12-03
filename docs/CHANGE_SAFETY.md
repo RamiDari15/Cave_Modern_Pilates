@@ -19,6 +19,7 @@
 - A successful build or mock test is not proof of live end-to-end success. Report exactly what was and was not tested.
 
 ## Publish safely
+- Main is protected: use a pull request, wait for Website tests and Website build to pass on the up-to-date branch, and resolve review conversations. Do not disable protection, bypass checks, or use direct Vercel deployment to evade a failure.
 - Respect the user's current merge/deployment authorization. Prepare a reviewable result before asking for any missing approval.
 - Fetch again before release; account for new remote commits and rerun affected checks if the code changes.
 - Commit and push every deployed source change to the connected Git repository. Deploy through the Git connection; do not publish an uncommitted local tree directly to Vercel.
