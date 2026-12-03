@@ -270,3 +270,59 @@ test("refreshes share work; old corrections refresh after 15 minutes without rer
     assert.equal(calls.filter(p=>p==="/class/classvisits").length,5);
   } finally {Date.now=realNow;resetLeaderboardCaches();}
 });
+
+test("?practice=1 scores the last 30 days with the real rules, before or during the challenge", async () => {
+  resetLeaderboardCaches();
+  const before = fakeResponse();
+  await handleLeaderboardRequest({ method: "GET" }, before, new URL("http://x/api/leaderboard?practice=1"), fakeDeps("2026-12-05T12:00:00", []));
+  assert.equal(before.body.status, "practice");
+  assert.equal(before.body.windowFrom, "2026-11-06");
+  assert.equal(before.body.windowTo, "2026-12-05");
+  assert.deepEqual(before.body.leaders.map((row) => row.name), ["Amira H.", "Dana R."]);
+  assert.equal(before.body.audit, undefined);
+
+  // During the challenge the practice board and the real board stay separate.
+  resetLeaderboardCaches();
+  const deps = fakeDeps("2026-12-07T12:00:00", []);
+  const practice = fakeResponse();
+  await handleLeaderboardRequest({ method: "GET" }, practice, new URL("http://x/api/leaderboard?practice=1"), deps);
+  const live = fakeResponse();
+  await handleLeaderboardRequest({ method: "GET" }, live, new URL("http://x/api/leaderboard"), deps);
+  assert.equal(practice.body.status, "practice");
+  assert.equal(practice.body.windowFrom, "2026-11-08");
+  assert.equal(live.body.status, "live");
+  assert.equal(live.body.windowFrom, "2026-12-06");
+  // The Dec 5 class counts for practice but never for the real board.
+  assert.equal(practice.body.leaders.find((row) => row.name === "Amira H.").classes, 3);
+  assert.equal(live.body.leaders.find((row) => row.name === "Amira H.").classes, 2);
+});
+
+test("the staff breakdown needs the front desk session and lists every client's visits", async () => {
+  resetLeaderboardCaches();
+  const locked = fakeResponse();
+  await handleLeaderboardRequest({ method: "GET" }, locked, new URL("http://x/api/leaderboard?practice=1&audit=1"), fakeDeps("2026-12-07T12:00:00", []));
+  assert.equal(locked.statusCode, 401);
+  assert.equal(locked.body.clients, undefined);
+
+  const deps = { ...fakeDeps("2026-12-07T12:00:00", []), hasStaffSession: () => true };
+  const audit = fakeResponse();
+  await handleLeaderboardRequest({ method: "GET" }, audit, new URL("http://x/api/leaderboard?audit=1"), deps);
+  assert.equal(audit.statusCode, 200);
+  assert.match(audit.headers["cache-control"], /no-store/);
+  const byId = Object.fromEntries(audit.body.clients.map((row) => [row.clientId, row]));
+  assert.equal(byId["101"].name, "amira Haddad");
+  assert.equal(byId["101"].points, 2);
+  assert.equal(byId["101"].reformerClasses, 2);
+  assert.equal(byId["102"].lateCancels, 1);
+  assert.equal(byId["102"].points, 0);
+  assert.equal(byId["104"].noShows, 1);
+  assert.equal(byId["104"].points, -1);
+  assert.deepEqual(byId["104"].visits.map((visit) => visit.outcome), ["no-show"]);
+
+  const csv = fakeResponse();
+  csv.end = function (body) { this.body = body; };
+  await handleLeaderboardRequest({ method: "GET" }, csv, new URL("http://x/api/leaderboard?audit=1&format=csv"), deps);
+  assert.match(csv.headers["content-type"], /text\/csv/);
+  assert.match(csv.body, /^Mindbody ID,Name,Member/);
+  assert.match(csv.body, /101,amira Haddad,yes,1,2,2,0,0,0,/);
+});

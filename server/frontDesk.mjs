@@ -223,7 +223,7 @@ function passwordsMatch(given, expected) {
   return timingSafeEqual(a, b);
 }
 
-function hasFrontDeskSession(request, deps) {
+export function hasFrontDeskSession(request, deps) {
   const password = frontDeskPassword();
   const token = deps.parseCookies(request.headers.cookie || "")[FRONT_DESK_COOKIE];
 

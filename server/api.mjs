@@ -15,7 +15,7 @@ import { getGuestPassPeriod } from "../src/guestPass.js";
 import { isBlackFridaySaleActive, isBlackFridayServiceReady, isBlackFridayOffer, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible } from "../src/promotionWindows.js";
 import { cartPurchaseEvents, buildMetaEvent, recordConversion } from "./adConversions.mjs";
 import { supportedMembershipQuote, membershipQuoteMatches, normalizeMindbodyContract } from "./contract-catalog.mjs";
-import { handleFrontDeskRequest } from "./frontDesk.mjs";
+import { handleFrontDeskRequest, hasFrontDeskSession } from "./frontDesk.mjs";
 import { handleLeaderboardRequest } from "./leaderboard.mjs";
 
 function confirmedPurchaseTotal(result) {
@@ -368,7 +368,7 @@ export async function handleApiRequest(request, response) {
       enforceGiftCardRateLimit(request);
     }
 
-    if (path === "/api/leaderboard" && await handleLeaderboardRequest(request, response, url, { ...frontDeskDependencies(), currentClientId: async (req) => {
+    if (path === "/api/leaderboard" && await handleLeaderboardRequest(request, response, url, { ...frontDeskDependencies(), hasStaffSession: (req) => hasFrontDeskSession(req, frontDeskDependencies()), currentClientId: async (req) => {
       const session = readSession(req);
       return session ? resolveSessionClientId(session) : null;
     } })) {
