@@ -21,7 +21,13 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 
 ## Release record
 - This documentation task: commit and push to GitHub; no separate manual Vercel deployment requested. Git-connected projects may deploy automatically on main updates.
-- GitHub branch protection / required checks: not configured or verified by this task.
+- GitHub main branch protection enabled and read back on 2026-12-03: PR required, Website tests and Website build required specifically from GitHub Actions (app 15368), branch must be current with main, admin enforcement on, force pushes/deletions off, conversation resolution required. No independent reviewer is required (single-owner workflow).
 
 ## Future update checklist
 Record task/owner, base commit, changed files and behavior, checks with results, deployment SHA/ID and live checks (if applicable), external settings changed, pending issues, and app handoff requirements. Clear the active task when finished.
+
+## Required CI setup — 2026-12-03
+- Added .github/workflows/website-checks.yml: npm ci + npm test and npm ci + npm run build on PRs to main and pushes to main, Node 22, read-only permissions, bounded timeouts.
+- Local baseline: 238 tests passed. GitHub Actions run 47046937163 passed Website tests (21s) and Website build (18s) on commit 5ee5063. PR #25 installs the workflow; final documentation changes must also pass before merge.
+- Direct Vercel deployments are outside GitHub branch protection; use Git-connected releases only. Admins can change repository settings, so these rules are not tamper-proof.
+- No app change needed: repository release safeguards only.
