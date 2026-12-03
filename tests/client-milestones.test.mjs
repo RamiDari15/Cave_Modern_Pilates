@@ -38,9 +38,12 @@ test("client milestone ladder is 10, 25, 50, 100, 150, 200, then every 50", () =
   assert.deepEqual(hits, [10, 25, 50, 100, 150, 200, 250, 300, 350, 400]);
   assert.deepEqual([0, 9, 10, 24, 49, 99, 100, 199, 200, 249].map(nextClientMilestone), [10, 10, 25, 25, 50, 100, 150, 200, 250, 250]);
   assert.deepEqual([0, 9, 10, 24, 49, 99, 100, 199, 200, 249].map(previousClientMilestone), [0, 0, 10, 10, 25, 50, 100, 150, 200, 200]);
-  assert.deepEqual(clientMilestoneLadder(37), [10, 25, 50, 100, 150, 200]);
-  assert.deepEqual(clientMilestoneLadder(212), [50, 100, 150, 200, 250, 300]);
-  assert.deepEqual(clientMilestoneLadder(460), [300, 350, 400, 450, 500, 550]);
+  assert.deepEqual(clientMilestoneLadder(0), [10, 25, 50, 100, 150]);
+  assert.deepEqual(clientMilestoneLadder(23), [10, 25, 50, 100, 150]);
+  assert.deepEqual(clientMilestoneLadder(37), [10, 25, 50, 100, 150]);
+  assert.deepEqual(clientMilestoneLadder(120), [50, 100, 150, 200, 250]);
+  assert.deepEqual(clientMilestoneLadder(212), [150, 200, 250, 300, 350]);
+  assert.deepEqual(clientMilestoneLadder(460), [400, 450, 500, 550, 600]);
 });
 
 function numbered(count, { upcoming = 0, start = "2026-01-01" } = {}) {

@@ -529,3 +529,49 @@
     display: none;
   }
 }
+
+/* Open-ended last step so the ladder never reads as capped */
+.cm-step-more::before {
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.22) 0 6px, transparent 6px 12px) !important;
+}
+
+.cm-step-more::after {
+  display: none;
+}
+
+.cm-step-more .cm-medal {
+  background: linear-gradient(140deg, rgba(246, 220, 140, 0.35), rgba(255, 255, 255, 0.08));
+}
+
+.cm-step-more .cm-medal-face {
+  background: rgba(20, 22, 20, 0.85);
+}
+
+.cm-more-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.cm-more-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #f6dc8c;
+  opacity: 0.35;
+}
+
+.cm-section.is-in-view .cm-more-dots i {
+  animation: cm-dot 1.8s ease-in-out infinite;
+}
+
+.cm-more-dots i:nth-child(2) { animation-delay: 0.2s !important; }
+.cm-more-dots i:nth-child(3) { animation-delay: 0.4s !important; }
+
+.cm-step-more .cm-step-label {
+  color: rgba(246, 220, 140, 0.7);
+}
+
+@keyframes cm-dot {
+  0%, 100% { opacity: 0.3; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}

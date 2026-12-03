@@ -267,6 +267,14 @@ export default function ClassMilestones({ state, clientKey, scheduleHref }) {
             </li>
           );
         })}
+        <li className="cm-step cm-step-more" style={{ "--cm-i": data.ladder.length }} aria-label="Milestones keep going every 50 classes">
+          <span className="cm-medal">
+            <span className="cm-medal-face" aria-hidden="true">
+              <span className="cm-more-dots"><i /><i /><i /></span>
+            </span>
+          </span>
+          <span className="cm-step-label">And beyond</span>
+        </li>
       </ol>
 
       {data.completedCount === 0 && scheduleHref && (

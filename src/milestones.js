@@ -40,7 +40,8 @@ export function ordinal(count) {
 // emails (10/25/50/100). The staff front desk keeps its denser ladder above.
 export const CLIENT_MILESTONES = Object.freeze([10, 25, 50, 100, 150, 200]);
 export const CLIENT_MILESTONE_STEP_AFTER_200 = 50;
-const CLIENT_LADDER_SIZE = 6;
+const CLIENT_LADDER_SIZE = 5;
+const CLIENT_LADDER_BEHIND = 2;
 const RECENT_CELEBRATION_DAYS = 14;
 
 export function isClientMilestone(count) {
@@ -67,17 +68,18 @@ export function previousClientMilestone(count) {
   return Math.floor(n / CLIENT_MILESTONE_STEP_AFTER_200) * CLIENT_MILESTONE_STEP_AFTER_200;
 }
 
-// Six milestones around the client's position: the standard 10-200 ladder until
-// they pass 200, then a sliding window that always ends one step past the next.
+// Five milestones around the client's position: up to two already reached,
+// the next goal, then what follows. The page adds an open-ended "and beyond"
+// step after these, so the ladder never looks like it stops at 200.
 export function clientMilestoneLadder(count) {
   const next = nextClientMilestone(count);
   const all = [...CLIENT_MILESTONES];
 
-  while (all.at(-1) < next + CLIENT_MILESTONE_STEP_AFTER_200 && next > 200) {
+  while (all.indexOf(next) === -1 || all.length - all.indexOf(next) < CLIENT_LADDER_SIZE) {
     all.push(all.at(-1) + CLIENT_MILESTONE_STEP_AFTER_200);
   }
-  if (next <= 200) return all;
-  return all.slice(-CLIENT_LADDER_SIZE);
+  const start = Math.max(0, all.indexOf(next) - CLIENT_LADDER_BEHIND);
+  return all.slice(start, start + CLIENT_LADDER_SIZE);
 }
 
 function dayDiff(fromIso, toIso) {
