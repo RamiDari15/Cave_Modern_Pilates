@@ -3,7 +3,7 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: client class milestones on /account (Claude, PR from claude/project-thread-8cllwy), waiting on Rami's review.
+- Active task: none from the milestones work (shipped 2026-12-03).
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
@@ -18,14 +18,16 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
   - Rami's "21 classes" question (2026-12-03): Jenine M. 21 points = 18 reformer days + 3 same-day stretch (22 Mindbody visits incl. a duplicate 11/05 stretch); Neveen H. 14 points = 14 reformer classes. Points, not classes, are shown.
   - App: No app change needed (website-only staff tools).
 
-## Client class milestones on /account — 2026-12-03 (PR open, not merged)
-- Owner: Claude, branch claude/project-thread-8cllwy, based on main 94efb72. Rami must approve before merge.
+## Client class milestones on /account — 2026-12-03 (LIVE)
+- Owner: Claude. PR #26 squash-merged by Claude at Rami's request ("merge 26" together with #27) as 1f37bed; released in production with #27 at main fae5c22 (Vercel status success for both projects).
+- Live check 2026-12-03 ~06:45 UTC on www.cavemodernpilates.com: /api/client/milestones returns data for a signed-in client and /account shows the card. That client has 3 visits in Mindbody, all Absent, and the site correctly shows 0 classes.
 - New "Your Milestones" card on /account: total classes taken (animated count-up), next-goal ring, gold progress bar from the last milestone to the next, a sliding milestone ladder (up to 2 reached, the next goal, 2 after, then an open-ended "And beyond" step so it never looks capped at 200) with reached dates, "your 25th class is booked for ..." when the milestone class is already booked, and a banner plus one-time confetti (per device) for a milestone reached in the last 14 days. Respects reduced-motion.
 - Client ladder: 10, 25, 50, 100, 150, 200, then every 50 (src/milestones.js CLIENT_MILESTONES). Matches the Klaviyo 10/25/50/100 milestone emails. The staff /front-desk ladder (5, 10, 25, 50, 75, 100, every 25) is unchanged.
 - Data: GET /api/client/milestones (signed-in only, new Vercel wrapper api/client/milestones.js). Reuses the front desk counting rule (Mindbody /client/clientvisits minus cancelled, late-cancelled and missed; studio time America/Chicago) and its 10-minute per-client visit cache. Loaded separately so it never slows the rest of the account page; on failure the card says the count is unavailable.
 - Checks: npm test 243/243 pass (5 new in tests/client-milestones.test.mjs, mocked Mindbody); npm run build passes. Browser check with mocked API on the built site at 1280px and 390px: 0, 23, 25 (recent) and 212 classes, no console errors, no horizontal scroll.
-- Count rule spot-checked read-only against Mindbody staff visit history on 2026-12-03 for 3 clients (50, 92 and 10 in the 11/30 front desk snapshot): Mindbody showed 51, 94 and 11 classes signed in through 12/2 with late cancels excluded, which matches the snapshot plus the classes since. Not verified: the live endpoint on the Vercel preview. Spot-check 2-3 clients against Mindbody on the preview before merging.
-- App impact: matching app change suggested (handoff prompt in the PR).
+- Count rule spot-checked read-only against Mindbody staff visit history on 2026-12-03 for 3 clients (50, 92 and 10 in the 11/30 front desk snapshot): Mindbody showed 51, 94 and 11 classes signed in through 12/2 with late cancels excluded, which matches the snapshot plus the classes since. Spot-check 2-3 clients against Mindbody on the preview before merging.
+- App impact: matching app change needed; full prompt in /mnt/project-files/milestones/app-handoff-prompt.md and PR #26.
+- Design follow-up in #26: no looping animations, sentence-case title, no background glow (Rami asked for a less AI-looking card).
 
 ## Earlier change
 - 2026-12-03: Added AGENTS.md and CLAUDE.md entry points, shared safety workflow, and mandatory app handoff guidance.
