@@ -13,6 +13,7 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
   - `/api/leaderboard?practice=1&audit=1` (`&format=csv`): front desk session only; per client Mindbody ID, name, member, position, points, reformer/stretch classes, no-shows, late cancels, visits; plus unscored class names. Without `practice=1` it breaks down the real board.
   - Checks: npm test 240/240, npm run build pass; GitHub Website tests + Website build pass; local render of practice page (desktop/phone, mocked API).
   - Mindbody check (2026-12-03, read-only, Rami's signed-in Chrome) of the live `/challenge?preview=1` board (same counting code, window Nov 20–Dec 3): classes held 56 = Mindbody schedule 56; reformer classes 388 = Mindbody signed-in total 388; Yasmian R. 9, Anahi H. 8, Nadeen R. 8, Neveen H. 7 all match visit histories (Yasmian's "Absent" on 11/25 correctly took 1 point).
+  - Vercel preview of PR #27 (real Mindbody data, 2026-12-03): /challenge?practice=1 loads, window Nov 4–Dec 3, 139 classes, 889 reformer attendances, 80 members ranked; Neveen H. 14 matches her Mindbody visit history.
   - Open question: "members only" uses Mindbody Client.Status "Active", which includes clients on the 14-day intro (e.g. the #1 practice leader). Rami to decide.
   - App: No app change needed (website-only staff tools).
 - 2026-12-03: Added AGENTS.md and CLAUDE.md entry points, shared safety workflow, and mandatory app handoff guidance.
