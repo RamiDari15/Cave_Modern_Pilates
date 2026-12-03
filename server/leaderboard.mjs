@@ -24,6 +24,13 @@ const PRACTICE_DAYS = 30;
 
 const rosterCache = new Map();
 const profileCache = new Map();
+// clientId -> { member, plans, expiresAt } from Mindbody's active memberships.
+const membershipCache = new Map();
+const MEMBERSHIP_TTL_MS = 30 * 60 * 1000;
+// Mindbody marks intro-pass clients "Active" too. Rami decided (2026-12-03)
+// that only a real membership counts for the member leaderboard, so intro,
+// newbie and trial plans are ignored here. They still count for the Countdown.
+const NOT_A_MEMBERSHIP = /\b(intro|newbie|new\s*client|first\s*time|starter|trial)\b/i;
 // Keyed by status so the practice board and the real board never share a result.
 const resultCache = new Map();
 const inFlight = new Map();
@@ -37,6 +44,7 @@ function isMemberClient(client) {
 export function resetLeaderboardCaches() {
   rosterCache.clear();
   profileCache.clear();
+  membershipCache.clear();
   resultCache.clear();
   inFlight.clear();
 }
@@ -393,7 +401,9 @@ async function buildLeaderboard(now, status, deps) {
   });
   const names = await clientNames([...new Set([...events.keys(), ...lateCancels.keys()])],token,deps);
   const progress = [...events].map(([id,visits]) => ({id,...scoreVisits(visits)}));
-  const ranked = progress.filter(row => profileCache.get(row.id)?.member)
+  const activeIds = progress.map(row => row.id).filter(id => profileCache.get(id)?.member);
+  const memberships = await realMemberships(activeIds, token, deps);
+  const ranked = progress.filter(row => memberships.get(row.id)?.member)
     .sort((a,b)=>b.points-a.points || a.reachedAt.localeCompare(b.reachedAt) || a.id.localeCompare(b.id))
     .map((row,index)=>({position:index+1,key:publicKey(row.id),name:names.get(row.id)||"Cave client",classes:row.points}));
   return {
@@ -404,7 +414,7 @@ async function buildLeaderboard(now, status, deps) {
     countdown: progress.map(row=>({key:publicKey(row.id),completed:row.reformerClasses,qualified:row.qualified})),
     rankings: ranked,
     leaders: ranked.slice(0,MAX_LEADERS),
-    audit: auditReport(events, lateCancels, unscored, progress, ranked, names)
+    audit: auditReport(events, lateCancels, unscored, progress, ranked, names, memberships)
   };
 }
 
@@ -412,7 +422,32 @@ function fullName(client) {
   return [client?.FirstName, client?.LastName].map((part) => String(part || "").trim()).filter(Boolean).join(" ");
 }
 
-function auditReport(events, lateCancels, unscored, progress, ranked, names) {
+// Of the clients Mindbody marks "Active", keep those holding at least one
+// active membership that is not an intro offer. A lookup that fails falls back
+// to Mindbody's Active status (logged), and is not cached.
+async function realMemberships(clientIds, token, deps) {
+  const result = new Map();
+  await mapLimit(clientIds, MINDBODY_CONCURRENCY, async (id) => {
+    const cached = membershipCache.get(id);
+    if (cached && cached.expiresAt > Date.now()) {
+      result.set(id, cached);
+      return;
+    }
+    try {
+      const data = await withRetry(() => deps.bookingRequest("/client/activeclientmemberships", { token, params: { clientId: id } }));
+      const plans = deps.firstListByKey(data, "ClientMemberships").map((item) => String(item?.Name || item?.MembershipName || "").trim()).filter(Boolean);
+      const entry = { member: plans.some((name) => !NOT_A_MEMBERSHIP.test(name)), plans, expiresAt: Date.now() + MEMBERSHIP_TTL_MS };
+      membershipCache.set(id, entry);
+      result.set(id, entry);
+    } catch (error) {
+      logLeaderboardError(`memberships for client ${id}`, error);
+      result.set(id, { member: true, plans: ["(lookup failed; using Mindbody Active status)"] });
+    }
+  });
+  return result;
+}
+
+function auditReport(events, lateCancels, unscored, progress, ranked, names, memberships = new Map()) {
   const positions = new Map(ranked.map((row) => [row.key, row.position]));
   const scores = new Map(progress.map((row) => [row.id, row]));
   const ids = [...new Set([...events.keys(), ...lateCancels.keys()])];
@@ -423,7 +458,9 @@ function auditReport(events, lateCancels, unscored, progress, ranked, names) {
     return {
       clientId: id,
       name: profile?.fullName || names.get(id) || "",
-      member: Boolean(profile?.member),
+      member: Boolean(memberships.get(id)?.member),
+      mindbodyStatusActive: Boolean(profile?.member),
+      memberships: memberships.get(id)?.plans || [],
       boardPosition: positions.get(publicKey(id)) || null,
       points: score.points,
       reformerClasses: score.reformerClasses,
@@ -446,9 +483,9 @@ function csvCell(value) {
 }
 
 function auditCsv(clients) {
-  const header = ["Mindbody ID", "Name", "Member", "Board position", "Points", "Reformer classes", "Stretch classes", "No-shows", "Late cancels", "Visits"];
+  const header = ["Mindbody ID", "Name", "Member", "Active plans", "Board position", "Points", "Reformer classes", "Stretch classes", "No-shows", "Late cancels", "Visits"];
   const rows = clients.map((row) => [
-    row.clientId, row.name, row.member ? "yes" : "no", row.boardPosition || "", row.points, row.reformerClasses, row.stretchClasses, row.noShows, row.lateCancels,
+    row.clientId, row.name, row.member ? "yes" : "no", row.memberships.join("; "), row.boardPosition || "", row.points, row.reformerClasses, row.stretchClasses, row.noShows, row.lateCancels,
     row.visits.map((visit) => `${visit.start.replace("T", " ").slice(0, 16)} ${visit.className} (${visit.outcome})`).join("; ")
   ]);
   return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n") + "\n";

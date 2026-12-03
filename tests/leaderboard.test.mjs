@@ -25,6 +25,9 @@ const people = {
   104: { Id: "104", MembershipStatus: "Active", FirstName: "Noor", LastName: "Ali" }
 };
 
+// Active plans per client (default: a real membership).
+const plans = {};
+
 function fakeDeps(now, calls) {
   return {
     studioNow: () => now,
@@ -35,6 +38,7 @@ function fakeDeps(now, calls) {
       if (path === "/class/classes") return { Classes: classes, PaginationResponse: { TotalResults: classes.length } };
       if (path === "/class/classvisits") return { Class: { Visits: rosters[params["request.classID"]] || [] } };
       if (path === "/client/clients") return { Clients: params["request.clientIds"].map((id) => people[id]) };
+      if (path === "/client/activeclientmemberships") return { ClientMemberships: (plans[params.clientId] || ["Unlimited Membership-3 Months Contract"]).map((Name) => ({ Name })) };
       throw new Error(`Unexpected ${path}`);
     }
   };
@@ -324,5 +328,29 @@ test("the staff breakdown needs the front desk session and lists every client's 
   await handleLeaderboardRequest({ method: "GET" }, csv, new URL("http://x/api/leaderboard?audit=1&format=csv"), deps);
   assert.match(csv.headers["content-type"], /text\/csv/);
   assert.match(csv.body, /^Mindbody ID,Name,Member/);
-  assert.match(csv.body, /101,amira Haddad,yes,1,2,2,0,0,0,/);
+  assert.match(csv.body, /101,amira Haddad,yes,Unlimited Membership-3 Months Contract,1,2,2,0,0,0,/);
+});
+
+test("clients on the intro offer stay off the member board but keep their Countdown progress", async () => {
+  resetLeaderboardCaches();
+  plans["103"] = ["THE CAVE INTRO | 14 DAYS UNLIMITED"];
+  plans["104"] = ["THE CAVE INTRO | 14 DAYS UNLIMITED", "Unlimited Membership-12 Months Contract"];
+  try {
+    const deps = { ...fakeDeps("2026-12-07T12:00:00", []), hasStaffSession: () => true };
+    const board = fakeResponse();
+    await handleLeaderboardRequest({ method: "GET" }, board, new URL("http://x/api/leaderboard"), deps);
+    assert.deepEqual(board.body.leaders.map((row) => row.name), ["Amira H.", "Noor A."]);
+    // Lina's reformer classes still count toward the totals and the Countdown.
+    assert.equal(board.body.totalClasses, 4);
+    const audit = fakeResponse();
+    await handleLeaderboardRequest({ method: "GET" }, audit, new URL("http://x/api/leaderboard?audit=1"), deps);
+    const lina = audit.body.clients.find((row) => row.clientId === "103");
+    assert.equal(lina.member, false);
+    assert.equal(lina.mindbodyStatusActive, true);
+    assert.equal(lina.reformerClasses, 2);
+    assert.deepEqual(lina.memberships, ["THE CAVE INTRO | 14 DAYS UNLIMITED"]);
+  } finally {
+    delete plans["103"];
+    delete plans["104"];
+  }
 });
