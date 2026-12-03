@@ -434,7 +434,7 @@ async function realMemberships(clientIds, token, deps) {
       return;
     }
     try {
-      const data = await withRetry(() => deps.bookingRequest("/client/activeclientmemberships", { token, params: { clientId: id } }));
+      const data = await withRetry(() => deps.bookingRequest("/client/activeclientmemberships", { token, params: { "request.clientId": id } }));
       const plans = deps.firstListByKey(data, "ClientMemberships").map((item) => String(item?.Name || item?.MembershipName || "").trim()).filter(Boolean);
       const entry = { member: plans.some((name) => !NOT_A_MEMBERSHIP.test(name)), plans, expiresAt: Date.now() + MEMBERSHIP_TTL_MS };
       membershipCache.set(id, entry);

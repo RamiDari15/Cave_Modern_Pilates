@@ -38,7 +38,7 @@ function fakeDeps(now, calls) {
       if (path === "/class/classes") return { Classes: classes, PaginationResponse: { TotalResults: classes.length } };
       if (path === "/class/classvisits") return { Class: { Visits: rosters[params["request.classID"]] || [] } };
       if (path === "/client/clients") return { Clients: params["request.clientIds"].map((id) => people[id]) };
-      if (path === "/client/activeclientmemberships") return { ClientMemberships: (plans[params.clientId] || ["Unlimited Membership-3 Months Contract"]).map((Name) => ({ Name })) };
+      if (path === "/client/activeclientmemberships") return { ClientMemberships: (plans[params["request.clientId"]] || ["Unlimited Membership-3 Months Contract"]).map((Name) => ({ Name })) };
       throw new Error(`Unexpected ${path}`);
     }
   };
