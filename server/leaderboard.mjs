@@ -411,6 +411,9 @@ async function buildLeaderboard(now, status, deps) {
     participants: ranked.length,
     totalClasses: progress.reduce((sum,row)=>sum+row.reformerClasses,0),
     classesHeld: uniqueClasses.length,
+    // Counts only, so staff can see on the public JSON whether the membership
+    // check ran: Active in Mindbody, kept as real members, and failed lookups.
+    memberCheck: { active: activeIds.length, members: activeIds.filter((id) => memberships.get(id)?.member).length, failed: activeIds.filter((id) => memberships.get(id)?.failed).length },
     countdown: progress.map(row=>({key:publicKey(row.id),completed:row.reformerClasses,qualified:row.qualified})),
     rankings: ranked,
     leaders: ranked.slice(0,MAX_LEADERS),
@@ -441,7 +444,7 @@ async function realMemberships(clientIds, token, deps) {
       result.set(id, entry);
     } catch (error) {
       logLeaderboardError(`memberships for client ${id}`, error);
-      result.set(id, { member: true, plans: ["(lookup failed; using Mindbody Active status)"] });
+      result.set(id, { member: true, failed: true, plans: ["(lookup failed; using Mindbody Active status)"] });
     }
   });
   return result;
