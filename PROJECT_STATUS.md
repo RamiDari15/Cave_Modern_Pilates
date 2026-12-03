@@ -7,6 +7,17 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
+## Challenge practice board and members-only rule — 2026-12-03 (PR #27)
+- Branch claude/project-thread-l6t56k; Rami approved merging #26 and #27 together (2026-12-03). Merged after #26 (1f37bed).
+  - `/challenge?practice=1`: member leaderboard scored with the real Dec 6–20 rules on the last 30 days of real classes, any phase, own cache, "Practice run" note, noindex, not linked.
+  - `/api/leaderboard?practice=1&audit=1` (`&format=csv`): front desk session only; per client Mindbody ID, name, member, position, points, reformer/stretch classes, no-shows, late cancels, visits; plus unscored class names. Without `practice=1` it breaks down the real board.
+  - Checks: npm test 240/240, npm run build pass; GitHub Website tests + Website build pass; local render of practice page (desktop/phone, mocked API).
+  - Mindbody check (2026-12-03, read-only, Rami's signed-in Chrome) of the live `/challenge?preview=1` board (same counting code, window Nov 20–Dec 3): classes held 56 = Mindbody schedule 56; reformer classes 388 = Mindbody signed-in total 388; Yasmian R. 9, Anahi H. 8, Nadeen R. 8, Neveen H. 7 all match visit histories (Yasmian's "Absent" on 11/25 correctly took 1 point).
+  - Vercel preview of PR #27 (real Mindbody data, 2026-12-03): /challenge?practice=1 loads, window Nov 4–Dec 3, 139 classes, 889 reformer attendances, 80 members ranked; Neveen H. 14 matches her Mindbody visit history.
+  - Rami decided 2026-12-03: intro clients are not members for the member leaderboard. Commit 2a0b380: Active clients are checked with /client/activeclientmemberships (cached 30 min); intro/newbie/new client/first time/starter/trial plans are ignored; intro clients keep Countdown progress. A failed lookup falls back to Mindbody Active status and logs [leaderboard]. npm test 241/241, build pass. Preview check (commit with request.clientId fix + public memberCheck counts): practice board memberCheck active 80, members 80, failed 0, so lookups work and no current Active client is intro-only (Yasmian R. bought an Unlimited 3-month contract on 11/29). Cold practice build ~32 s (139 rosters + 80 membership lookups), then cached.
+  - Rami's "21 classes" question (2026-12-03): Jenine M. 21 points = 18 reformer days + 3 same-day stretch (22 Mindbody visits incl. a duplicate 11/05 stretch); Neveen H. 14 points = 14 reformer classes. Points, not classes, are shown.
+  - App: No app change needed (website-only staff tools).
+
 ## Client class milestones on /account — 2026-12-03 (PR open, not merged)
 - Owner: Claude, branch claude/project-thread-8cllwy, based on main 94efb72. Rami must approve before merge.
 - New "Your Milestones" card on /account: total classes taken (animated count-up), next-goal ring, gold progress bar from the last milestone to the next, a sliding milestone ladder (up to 2 reached, the next goal, 2 after, then an open-ended "And beyond" step so it never looks capped at 200) with reached dates, "your 25th class is booked for ..." when the milestone class is already booked, and a banner plus one-time confetti (per device) for a milestone reached in the last 14 days. Respects reduced-motion.

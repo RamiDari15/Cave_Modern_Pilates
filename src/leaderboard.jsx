@@ -340,12 +340,21 @@ function Confetti() {
   );
 }
 
-function readPreviewFlag() {
+// ?practice=1 (any time) scores the last 30 days of real classes with the real
+// rules. ?preview=1 (before launch only) scores the last 14 days.
+function readBoardMode() {
   try {
-    return new URLSearchParams(window.location.search).get("preview") === "1";
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("practice") === "1") return "practice";
+    return params.get("preview") === "1" ? "preview" : "";
   } catch {
-    return false;
+    return "";
   }
+}
+
+function formatWindowDate(isoDate) {
+  if (!isoDate) return "";
+  return new Date(`${isoDate}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 function phaseAt(time) {
@@ -419,8 +428,8 @@ function ChallengeCards({ progress }) {
 // before launch, scored on the last two weeks of real classes.
 export function ChallengePage() {
   const now = useNow(1000);
-  const [preview] = useState(readPreviewFlag);
-  const phase = preview && phaseAt(now) === "upcoming" ? "preview" : phaseAt(now);
+  const [mode] = useState(readBoardMode);
+  const phase = mode === "practice" ? "practice" : mode === "preview" && phaseAt(now) === "upcoming" ? "preview" : phaseAt(now);
   const [board, setBoard] = useState(null);
   const [yourRank, setYourRank] = useState(null);
   const [countdownProgress, setCountdownProgress] = useState(null);
@@ -434,7 +443,7 @@ export function ChallengePage() {
     try {
       // The phase in the URL gives each phase its own cached copy, so the
       // switch at midnight never shows an older phase's response.
-      const query = currentPhase === "preview" ? "preview=1" : `phase=${currentPhase}`;
+      const query = currentPhase === "preview" ? "preview=1" : currentPhase === "practice" ? "practice=1" : `phase=${currentPhase}`;
       const response = await fetch(`/api/leaderboard?${query}`, { headers: { Accept: "application/json" } });
       const data = await response.json();
       if (!response.ok) throw new Error(data?.error || "Could not load the leaderboard.");
@@ -478,8 +487,15 @@ export function ChallengePage() {
       {showBoard && phase === "final" && <Confetti />}
 
       <section className="lb-hero">
-        <h1>{phase === "final" ? "Final standings" : "The Cave Countdown"}</h1>
+        <h1>{phase === "final" ? "Final standings" : phase === "practice" ? "Practice run" : "The Cave Countdown"}</h1>
       </section>
+
+      {phase === "practice" && (
+        <p className="lb-practice-note" role="note">
+          Practice board for testing only. It uses the real challenge rules on the last 30 days of real classes
+          {board?.windowFrom ? ` (${formatWindowDate(board.windowFrom)} to ${formatWindowDate(board.windowTo)})` : ""}. The real challenge runs December 6 to 20 and starts at zero.
+        </p>
+      )}
 
       <div className="lb-panel">
         

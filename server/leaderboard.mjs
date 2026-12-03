@@ -17,11 +17,23 @@ const PROFILE_TTL_MS = 3 * 60 * 1000;
 const RESULT_TTL_MS = TODAY_ROSTER_TTL_MS;
 const MAX_LEADERS = 50;
 const PREVIEW_DAYS = 14;
+// /challenge?practice=1 is a staff practice run: the real scoring applied to
+// the last 30 days of real classes, available before, during and after the
+// challenge without touching the real board.
+const PRACTICE_DAYS = 30;
 
 const rosterCache = new Map();
 const profileCache = new Map();
-let resultCache = null;
-let inFlight = null;
+// clientId -> { member, plans, expiresAt } from Mindbody's active memberships.
+const membershipCache = new Map();
+const MEMBERSHIP_TTL_MS = 30 * 60 * 1000;
+// Mindbody marks intro-pass clients "Active" too. Rami decided (2026-12-03)
+// that only a real membership counts for the member leaderboard, so intro,
+// newbie and trial plans are ignored here. They still count for the Countdown.
+const NOT_A_MEMBERSHIP = /\b(intro|newbie|new\s*client|first\s*time|starter|trial)\b/i;
+// Keyed by status so the practice board and the real board never share a result.
+const resultCache = new Map();
+const inFlight = new Map();
 
 // Mindbody's Client.Status is the membership status ("Active", "Non-Member",
 // "Expired", ...). MembershipStatus is only checked as a fallback.
@@ -32,8 +44,15 @@ function isMemberClient(client) {
 export function resetLeaderboardCaches() {
   rosterCache.clear();
   profileCache.clear();
-  resultCache = null;
-  inFlight = null;
+  membershipCache.clear();
+  resultCache.clear();
+  inFlight.clear();
+}
+
+function requestedMode(url) {
+  if (url.searchParams.get("practice") === "1") return "practice";
+  if (url.searchParams.get("preview") === "1") return "preview";
+  return "";
 }
 
 export async function handleLeaderboardRequest(request, response, url, deps) {
@@ -44,9 +63,29 @@ export async function handleLeaderboardRequest(request, response, url, deps) {
     return true;
   }
 
+  const wantsAudit = url.searchParams.get("audit") === "1";
+  if (wantsAudit && !(deps.hasStaffSession && deps.hasStaffSession(request))) {
+    sendLeaderboardJson(response, 401, { error: "Unlock the front desk page first to see the staff breakdown." }, "private, no-store");
+    return true;
+  }
+
   try {
-    const result = await leaderboardSnapshot(deps, url.searchParams.get("preview") === "1");
-    const { rankings = result.leaders, countdown = [], ...publicResult } = result;
+    const result = await leaderboardSnapshot(deps, requestedMode(url));
+    const { rankings = result.leaders, countdown = [], audit = null, ...publicResult } = result;
+    if (wantsAudit) {
+      const report = { ...publicResult, leaders: undefined, clients: audit?.clients || [], unscoredClasses: audit?.unscoredClasses || [] };
+      if (url.searchParams.get("format") === "csv") {
+        response.statusCode = 200;
+        response.setHeader("Content-Type", "text/csv; charset=utf-8");
+        response.setHeader("Content-Disposition", `attachment; filename="leaderboard-${result.windowFrom}-to-${result.windowTo}.csv"`);
+        response.setHeader("Cache-Control", "private, no-store");
+        response.setHeader("X-Robots-Tag", "noindex, nofollow");
+        response.end(auditCsv(report.clients));
+      } else {
+        sendLeaderboardJson(response, 200, report, "private, no-store");
+      }
+      return true;
+    }
     if (url.searchParams.get("mine") === "1") {
       const clientId = await deps.currentClientId(request);
       const yourRank = clientId ? rankings.find((row) => row.key === publicKey(String(clientId))) || { position: null, classes: 0 } : null;
@@ -82,6 +121,7 @@ export function leaderboardStatus(now) {
 // The dates whose classes count. The "preview" phase is a dress rehearsal for
 // before launch: the real board, scored on the last two weeks of real classes.
 export function leaderboardWindow(status, now = "") {
+  if (status === "practice") return { from: addDays(now.slice(0, 10), -(PRACTICE_DAYS - 1)), to: now.slice(0, 10) };
   if (status === "preview") return { from: addDays(now.slice(0, 10), -(PREVIEW_DAYS - 1)), to: now.slice(0, 10) };
   return { from: LEADERBOARD.startDate, to: LEADERBOARD.endDate };
 }
@@ -110,27 +150,28 @@ function baseResult(now, status) {
   };
 }
 
-async function leaderboardSnapshot(deps, preview = false) {
+async function leaderboardSnapshot(deps, mode = "") {
   const now = deps.studioNow ? deps.studioNow() : studioLocalNow();
   const phase = leaderboardStatus(now);
-  const status = phase === "upcoming" && preview ? "preview" : phase;
+  const status = mode === "practice" ? "practice" : phase === "upcoming" && mode === "preview" ? "preview" : phase;
 
   if (status === "upcoming") return baseResult(now, status);
 
   // A cached result from another phase is never reused.
-  if (resultCache && resultCache.status === status && resultCache.expiresAt > Date.now()) return resultCache.value;
-  if (!inFlight || inFlight.status !== status) {
+  const cached = resultCache.get(status);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (!inFlight.has(status)) {
     const promise = buildLeaderboard(now, status, deps)
       .then((value) => {
-        resultCache = { status, value, expiresAt: Date.now() + RESULT_TTL_MS };
+        resultCache.set(status, { value, expiresAt: Date.now() + RESULT_TTL_MS });
         return value;
       })
       .finally(() => {
-        if (inFlight?.promise === promise) inFlight = null;
+        if (inFlight.get(status) === promise) inFlight.delete(status);
       });
-    inFlight = { status, promise };
+    inFlight.set(status, promise);
   }
-  return inFlight.promise;
+  return inFlight.get(status);
 }
 
 async function mapLimit(items, limit, worker) {
@@ -221,10 +262,10 @@ async function classRoster(classItem, today, token, deps) {
   for (const client of clients) {
     if (!client.FirstName || (client.Status == null && client.MembershipStatus == null)) continue;
     for (const id of [client.Id, client.UniqueId]) {
-      if (id != null) profileCache.set(String(id), { name: leaderboardName(client.FirstName, client.LastName), member: isMemberClient(client), expiresAt: Date.now() + PROFILE_TTL_MS });
+      if (id != null) profileCache.set(String(id), { name: leaderboardName(client.FirstName, client.LastName), fullName: fullName(client), member: isMemberClient(client), expiresAt: Date.now() + PROFILE_TTL_MS });
     }
   }
-  const rows = visits.map(visit => ({clientId: visitClientId(visit), cancelled: isCancelledVisit(visit), missed: visit.Missed === true || /no.?show|missed/i.test(String(visit.Status || visit.VisitStatus || "")), completed: true})).filter(visit => visit.clientId);
+  const rows = visits.map(visit => ({clientId: visitClientId(visit), cancelled: isCancelledVisit(visit), lateCancelled: visit.LateCancelled === true || /late/i.test(String(visit.Status || visit.VisitStatus || "")), missed: visit.Missed === true || /no.?show|missed/i.test(String(visit.Status || visit.VisitStatus || "")), completed: true})).filter(visit => visit.clientId);
   const unique = [...new Map(rows.map(row => [row.clientId,row])).values()];
   const ttl = classItem.start.slice(0, 10) < today ? PAST_ROSTER_TTL_MS : TODAY_ROSTER_TTL_MS;
   rosterCache.set(classItem.classId, { visits: unique, expiresAt: Date.now() + ttl });
@@ -262,7 +303,7 @@ async function clientNames(clientIds, token, deps) {
       if (!client.FirstName) continue;
       for (const alias of [id, client.UniqueId].filter((value) => value != null)) {
         names.set(String(alias), name);
-        profileCache.set(String(alias), { name, member: isMemberClient(client), expiresAt: Date.now() + PROFILE_TTL_MS });
+        profileCache.set(String(alias), { name, fullName: fullName(client), member: isMemberClient(client), expiresAt: Date.now() + PROFILE_TTL_MS });
       }
     }
   });
@@ -276,7 +317,7 @@ async function clientNames(clientIds, token, deps) {
       const name = leaderboardName(client.FirstName, client.LastName);
       for (const alias of [client.Id, client.UniqueId].filter((id) => id != null)) {
         const id = String(alias);
-        profileCache.set(id, { name, member: isMemberClient(client), expiresAt: Date.now() + PROFILE_TTL_MS });
+        profileCache.set(id, { name, fullName: fullName(client), member: isMemberClient(client), expiresAt: Date.now() + PROFILE_TTL_MS });
         if (clientIds.includes(id)) names.set(id, name);
       }
     }
@@ -334,6 +375,7 @@ async function buildLeaderboard(now, status, deps) {
       classId: Number(item.Id),
       start: localTimestamp(item.StartDateTime),
       end: localTimestamp(item.EndDateTime || item.StartDateTime),
+      name: String(item.ClassDescription?.Name || item.Name || ""),
       kind: classKind(item.ClassDescription?.Name || item.Name)
     }))
     .filter((item) => item.start >= `${window.from}T00:00:00` && item.start <= `${window.to}T23:59:59` && item.end && item.end <= now);
@@ -342,16 +384,26 @@ async function buildLeaderboard(now, status, deps) {
   const rosters = await mapLimit(uniqueClasses, MINDBODY_CONCURRENCY, (item) => classRoster(item, today, token, deps));
 
   const events = new Map();
+  // Staff-only detail for checking the board against Mindbody.
+  const lateCancels = new Map();
+  const unscored = new Map();
   uniqueClasses.forEach((item,index) => {
+    if (!item.kind) unscored.set(item.name, (unscored.get(item.name) || 0) + 1);
     for(const visit of rosters[index]) {
+      if (visit.cancelled && visit.lateCancelled && item.kind) {
+        if (!lateCancels.has(visit.clientId)) lateCancels.set(visit.clientId, []);
+        lateCancels.get(visit.clientId).push({ start: item.start, className: item.name });
+      }
       if (visit.cancelled || (!visit.completed && !visit.missed) || !item.kind) continue;
       if(!events.has(visit.clientId)) events.set(visit.clientId,[]);
-      events.get(visit.clientId).push({...visit,kind:item.kind,start:item.end});
+      events.get(visit.clientId).push({...visit,kind:item.kind,start:item.end,classStart:item.start,className:item.name});
     }
   });
-  const names = await clientNames([...events.keys()],token,deps);
+  const names = await clientNames([...new Set([...events.keys(), ...lateCancels.keys()])],token,deps);
   const progress = [...events].map(([id,visits]) => ({id,...scoreVisits(visits)}));
-  const ranked = progress.filter(row => profileCache.get(row.id)?.member)
+  const activeIds = progress.map(row => row.id).filter(id => profileCache.get(id)?.member);
+  const memberships = await realMemberships(activeIds, token, deps);
+  const ranked = progress.filter(row => memberships.get(row.id)?.member)
     .sort((a,b)=>b.points-a.points || a.reachedAt.localeCompare(b.reachedAt) || a.id.localeCompare(b.id))
     .map((row,index)=>({position:index+1,key:publicKey(row.id),name:names.get(row.id)||"Cave client",classes:row.points}));
   return {
@@ -359,8 +411,85 @@ async function buildLeaderboard(now, status, deps) {
     participants: ranked.length,
     totalClasses: progress.reduce((sum,row)=>sum+row.reformerClasses,0),
     classesHeld: uniqueClasses.length,
+    // Counts only, so staff can see on the public JSON whether the membership
+    // check ran: Active in Mindbody, kept as real members, and failed lookups.
+    memberCheck: { active: activeIds.length, members: activeIds.filter((id) => memberships.get(id)?.member).length, failed: activeIds.filter((id) => memberships.get(id)?.failed).length },
     countdown: progress.map(row=>({key:publicKey(row.id),completed:row.reformerClasses,qualified:row.qualified})),
     rankings: ranked,
-    leaders: ranked.slice(0,MAX_LEADERS)
+    leaders: ranked.slice(0,MAX_LEADERS),
+    audit: auditReport(events, lateCancels, unscored, progress, ranked, names, memberships)
   };
+}
+
+function fullName(client) {
+  return [client?.FirstName, client?.LastName].map((part) => String(part || "").trim()).filter(Boolean).join(" ");
+}
+
+// Of the clients Mindbody marks "Active", keep those holding at least one
+// active membership that is not an intro offer. A lookup that fails falls back
+// to Mindbody's Active status (logged), and is not cached.
+async function realMemberships(clientIds, token, deps) {
+  const result = new Map();
+  await mapLimit(clientIds, MINDBODY_CONCURRENCY, async (id) => {
+    const cached = membershipCache.get(id);
+    if (cached && cached.expiresAt > Date.now()) {
+      result.set(id, cached);
+      return;
+    }
+    try {
+      const data = await withRetry(() => deps.bookingRequest("/client/activeclientmemberships", { token, params: { "request.clientId": id } }));
+      const plans = deps.firstListByKey(data, "ClientMemberships").map((item) => String(item?.Name || item?.MembershipName || "").trim()).filter(Boolean);
+      const entry = { member: plans.some((name) => !NOT_A_MEMBERSHIP.test(name)), plans, expiresAt: Date.now() + MEMBERSHIP_TTL_MS };
+      membershipCache.set(id, entry);
+      result.set(id, entry);
+    } catch (error) {
+      logLeaderboardError(`memberships for client ${id}`, error);
+      result.set(id, { member: true, failed: true, plans: ["(lookup failed; using Mindbody Active status)"] });
+    }
+  });
+  return result;
+}
+
+function auditReport(events, lateCancels, unscored, progress, ranked, names, memberships = new Map()) {
+  const positions = new Map(ranked.map((row) => [row.key, row.position]));
+  const scores = new Map(progress.map((row) => [row.id, row]));
+  const ids = [...new Set([...events.keys(), ...lateCancels.keys()])];
+  const clients = ids.map((id) => {
+    const visits = (events.get(id) || []).slice().sort((a, b) => a.classStart.localeCompare(b.classStart));
+    const score = scores.get(id) || { points: 0, reformerClasses: 0 };
+    const profile = profileCache.get(id);
+    return {
+      clientId: id,
+      name: profile?.fullName || names.get(id) || "",
+      member: Boolean(memberships.get(id)?.member),
+      mindbodyStatusActive: Boolean(profile?.member),
+      memberships: memberships.get(id)?.plans || [],
+      boardPosition: positions.get(publicKey(id)) || null,
+      points: score.points,
+      reformerClasses: score.reformerClasses,
+      stretchClasses: visits.filter((visit) => visit.kind === "stretch" && !visit.missed).length,
+      noShows: visits.filter((visit) => visit.missed).length,
+      lateCancels: (lateCancels.get(id) || []).length,
+      visits: [
+        ...visits.map((visit) => ({ start: visit.classStart, className: visit.className, kind: visit.kind, outcome: visit.missed ? "no-show" : "completed" })),
+        ...(lateCancels.get(id) || []).map((visit) => ({ start: visit.start, className: visit.className, outcome: "late cancel" }))
+      ].sort((a, b) => a.start.localeCompare(b.start))
+    };
+  }).sort((a, b) => b.points - a.points || b.reformerClasses - a.reformerClasses || a.name.localeCompare(b.name));
+  const unscoredClasses = [...unscored].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  return { clients, unscoredClasses };
+}
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function auditCsv(clients) {
+  const header = ["Mindbody ID", "Name", "Member", "Active plans", "Board position", "Points", "Reformer classes", "Stretch classes", "No-shows", "Late cancels", "Visits"];
+  const rows = clients.map((row) => [
+    row.clientId, row.name, row.member ? "yes" : "no", row.memberships.join("; "), row.boardPosition || "", row.points, row.reformerClasses, row.stretchClasses, row.noShows, row.lateCancels,
+    row.visits.map((visit) => `${visit.start.replace("T", " ").slice(0, 16)} ${visit.className} (${visit.outcome})`).join("; ")
+  ]);
+  return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n") + "\n";
 }

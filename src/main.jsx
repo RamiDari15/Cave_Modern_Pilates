@@ -977,7 +977,9 @@ function updatePageMeta(page) {
   setMetaTag("twitter:title", title, "name");
   setMetaTag("twitter:description", description, "name");
   setMetaTag("twitter:image", SOCIAL_IMAGE_URL, "name");
-  setMetaTag("robots", PRIVATE_PAGES.has(page) ? "noindex, nofollow" : "index, follow, max-image-preview:large");
+  // The challenge practice and preview boards are for staff checks, not search.
+  const testBoard = page === "challenge" && /[?&](practice|preview)=1\b/.test(window.location.search);
+  setMetaTag("robots", PRIVATE_PAGES.has(page) || testBoard ? "noindex, nofollow" : "index, follow, max-image-preview:large");
   setCanonical(canonicalUrl);
   setStructuredData(page);
 }
