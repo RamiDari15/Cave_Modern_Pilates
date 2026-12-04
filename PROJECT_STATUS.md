@@ -3,15 +3,17 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: autopay members booking past their current pass (Claude, PR from claude/project-thread-51ikup), waiting on Rami's review and the Mindbody setting.
+- Active task: none from the autopay booking work (PR #29 merged and live).
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
-## Autopay members can book past their current pass — 2026-12-04 (PR open, not merged)
-- Owner: Claude, branch claude/project-thread-51ikup, based on main fae5c22. Rami must approve before merge.
+## Autopay members can book past their current pass — 2026-12-04 (PR #29, merged)
+- Owner: Claude, branch claude/project-thread-51ikup, based on main fae5c22. Rami said "merge it" (2026-12-04); squash-merged as fedd87b.
+- Release: before merge, GitHub's latest Production deployments (projects stet and xwqh) were fae5c22 = main. After merge, Production deployments 8297472926 (stet) and 8297468269 (xwqh) for fedd87b reported success. Live checks on www.cavemodernpilates.com: /, /schedule, /pricing, /black-friday, /class-packs, /account, /challenge, /challenge?practice=1, /front-desk, /about, /contact all 200 with correct titles; /api/mindbody/classes (134 classes), /api/pricing/catalog, /api/leaderboard, /api/auth/status, /api/client/milestones all 200. No real booking made. Live JS bundle hashes depend on env vars, so the SHA match comes from GitHub deployment records.
+- Mindbody (Rami signed in and approved, 2026-12-04): Client Unpaid Scheduling Restrictions was already "Allow Clients with AutoPays Only" with "Limit unpaid bookings to client's contract allowance" checked. The real gap: "Unpaid online signups" was off on every class schedule. Claude turned it on for the class schedules in Settings > Classic Setup > Manage Schedules (not the free class, ID 57). Nothing else changed.
 - Problem (2026-12-04): Founding Members Unlimited passes run 5th to 5th and the next pass only exists after the autopay runs. Members booking Dec 6 classes on Dec 4 were told to pay on the site, the Cave app and the Mindbody app (e.g. Bayan Jaber: pass 11/05-12/05, autopay 12/05).
 - Change (server/api.mjs): booking sends RequirePayment=false with no ClientServiceId only when all hold: the class is not covered by the client's current pass, the client has a contract with AutopayStatus "Active" and an upcoming autopay dated today..class date, and the class is within 7 days (AUTOPAY_UNPAID_BOOKING_DAYS). Everyone else keeps the old require-payment behavior. Contract autopay fields come from /client/clientcontracts (AutopayStatus, UpcomingAutopayEvents.ScheduleDate).
-- Requires Mindbody: Settings > Services > Class and Course Options > Booking & Sign-in Policies > Client Unpaid Scheduling Restrictions = "Allow Clients with AutoPays Only", and "Unpaid online signups" checked on each class schedule. Not changed by Claude; Rami to switch. Without it Mindbody rejects these bookings with an error (no charge).
+- Requires Mindbody: Client Unpaid Scheduling Restrictions = "Allow Clients with AutoPays Only" (Settings > Services > Class and Course Options > Booking & Sign-in Policies) and "Unpaid online signups" on each class schedule. New class schedules must also have "Unpaid online signups" checked.
 - Checks: npm test 254/254 (8 new in tests/autopay-unpaid-booking.test.mjs, mocked Mindbody: autopay member past pass, inactive/suspended/no autopay, valid class pack, pass still covering, more than 7 days, before autopay date; 3 of them fail without the change). npm run build passes. Not tested live: no real booking was made; the AutopayStatus/UpcomingAutopayEvents field names follow Mindbody's v6 docs and were not read back from the live API.
 - App impact: matching change needed if the Cave app books through its own code (prompt in the PR).
 
