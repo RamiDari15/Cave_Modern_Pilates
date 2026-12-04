@@ -3,9 +3,17 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: client class milestones on /account (Claude, PR from claude/project-thread-8cllwy), waiting on Rami's review.
+- Active task: autopay members booking past their current pass (Claude, PR from claude/project-thread-51ikup), waiting on Rami's review and the Mindbody setting.
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
+
+## Autopay members can book past their current pass — 2026-12-04 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-51ikup, based on main fae5c22. Rami must approve before merge.
+- Problem (2026-12-04): Founding Members Unlimited passes run 5th to 5th and the next pass only exists after the autopay runs. Members booking Dec 6 classes on Dec 4 were told to pay on the site, the Cave app and the Mindbody app (e.g. Bayan Jaber: pass 11/05-12/05, autopay 12/05).
+- Change (server/api.mjs): booking sends RequirePayment=false with no ClientServiceId only when all hold: the class is not covered by the client's current pass, the client has a contract with AutopayStatus "Active" and an upcoming autopay dated today..class date, and the class is within 7 days (AUTOPAY_UNPAID_BOOKING_DAYS). Everyone else keeps the old require-payment behavior. Contract autopay fields come from /client/clientcontracts (AutopayStatus, UpcomingAutopayEvents.ScheduleDate).
+- Requires Mindbody: Settings > Services > Class and Course Options > Booking & Sign-in Policies > Client Unpaid Scheduling Restrictions = "Allow Clients with AutoPays Only", and "Unpaid online signups" checked on each class schedule. Not changed by Claude; Rami to switch. Without it Mindbody rejects these bookings with an error (no charge).
+- Checks: npm test 254/254 (8 new in tests/autopay-unpaid-booking.test.mjs, mocked Mindbody: autopay member past pass, inactive/suspended/no autopay, valid class pack, pass still covering, more than 7 days, before autopay date; 3 of them fail without the change). npm run build passes. Not tested live: no real booking was made; the AutopayStatus/UpcomingAutopayEvents field names follow Mindbody's v6 docs and were not read back from the live API.
+- App impact: matching change needed if the Cave app books through its own code (prompt in the PR).
 
 ## Challenge practice board and members-only rule — 2026-12-03 (PR #27)
 - Branch claude/project-thread-l6t56k; Rami approved merging #26 and #27 together (2026-12-03). Merged after #26 (1f37bed).
