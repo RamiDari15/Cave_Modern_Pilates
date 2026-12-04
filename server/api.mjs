@@ -6767,7 +6767,14 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
         membership.EndDate ||
         membership.EndDateTime ||
         membership.expirationDate ||
-        ""
+        "",
+      // Autopay details decide whether a member may reserve a class that
+      // falls after the current pass, before the next autopay creates the
+      // next pass (see autopayUnpaidBookingAllowed).
+      autopayStatus: String(membership.AutopayStatus || membership.autopayStatus || ""),
+      upcomingAutopayDates: (Array.isArray(membership.UpcomingAutopayEvents) ? membership.UpcomingAutopayEvents : [])
+        .map((event) => String(event?.ScheduleDate || "").slice(0, 10))
+        .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
     })),
 
     hasUsablePricingOption: bookableServices.length > 0 || activeMemberships.length > 0,
@@ -6776,6 +6783,30 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
       ? bookableServices[0].Id || bookableServices[0].ClientServiceId || bookableServices[0].id
       : null
   };
+}
+
+export const AUTOPAY_UNPAID_BOOKING_DAYS = 7;
+
+function studioToday() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+function addDaysToDate(date, days) {
+  const value = new Date(`${date}T12:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+// True only for a client with an active autopay contract whose next autopay
+// runs on or before the class date (so the next pass will exist by then),
+// for a class no more than AUTOPAY_UNPAID_BOOKING_DAYS days from today.
+export function autopayUnpaidBookingAllowed(clientInfo, classDate, today) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(classDate || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(today || ""))) return false;
+  if (classDate < today || classDate > addDaysToDate(today, AUTOPAY_UNPAID_BOOKING_DAYS)) return false;
+  return (clientInfo?.activeMemberships || []).some((membership) =>
+    /^active$/i.test(String(membership?.autopayStatus || "").trim()) &&
+    (membership.upcomingAutopayDates || []).some((date) => date >= today && date <= classDate)
+  );
 }
 
 async function assertScheduleRelease(classItem, clientId, session) {
@@ -6915,6 +6946,7 @@ if (!classItem) {
   const classIsFree = isClassFree(classItem);
 
   let resolvedServiceId = classIsFree ? null : clientServiceId || null;
+  let unpaidAutopayBooking = false;
 
   if (!classIsFree) try {
     const clientInfo = await fetchClientCompleteInfo(clientId, session);
@@ -6956,6 +6988,26 @@ if (!classItem) {
         resolvedServiceId = null;
       }
     }
+
+    if (Number.isFinite(classStartsAt)) {
+      // Members on an active autopay can reserve a class up to a week ahead
+      // when it falls after their current pass but on or after their next
+      // autopay date. Mindbody books it unpaid (no charge now) and marks it
+      // paid when the autopay creates the next pass. Requires Mindbody's
+      // "Client Unpaid Scheduling Restrictions" to allow autopay clients.
+      const coveringService = resolvedServiceId
+        ? clientInfo.activeServices?.find((service) => String(service.id) === String(resolvedServiceId))
+        : null;
+      const coveringExpiresAt = coveringService?.expirationDate
+        ? new Date(`${String(coveringService.expirationDate).slice(0, 10)}T23:59:59`).getTime()
+        : 0;
+      const currentPassCoversClass = Boolean(resolvedServiceId) && (!coveringExpiresAt || coveringExpiresAt >= classStartsAt);
+      const classDateOnly = String(classItem.StartDateTime || classHint?.startDateTime || "").slice(0, 10);
+      if (!currentPassCoversClass && autopayUnpaidBookingAllowed(clientInfo, classDateOnly, studioToday())) {
+        resolvedServiceId = null;
+        unpaidAutopayBooking = true;
+      }
+    }
   } catch (serviceErr) {
     if (serviceErr.bookingCode === "NO_VALID_SERVICE") throw serviceErr;
     console.warn("[book-class] Could not verify client services; booking blocked:", serviceErr.message);
@@ -6967,7 +7019,7 @@ if (!classItem) {
   const bookingBody = {
     ClientId: clientId,
     ClassId: classId,
-    RequirePayment: !classIsFree,
+    RequirePayment: !classIsFree && !unpaidAutopayBooking,
     SendEmail: true,
     Waitlist: false,
     Test: process.env.BOOKING_TEST_MODE === "true"
