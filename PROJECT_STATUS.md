@@ -7,6 +7,12 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
+## Remove Mindbody attendance note from /challenge — 2026-12-06 (PR #32, not merged)
+- Owner: Claude, branch claude/project-thread-2a9a3m, based on main 9e06df0. Rami must approve before merge.
+- Rami asked (2026-12-06) to remove "Points appear after completed attendance is recorded in Mindbody." shown under "The challenge is on" while the live board has no scores yet. Removed from src/leaderboard.jsx; the kicker, rule cards and board are unchanged.
+- Checks: npm test 255/255, npm run build pass. Local render of the built page with a mocked empty live board at 1280px and 390px: line gone, rest of page intact.
+- App impact: only if the app shows the same note on its empty leaderboard (remove it there too).
+
 ## Hide members at 0 points from the challenge leaderboard — 2026-12-06 (PR #31, merged)
 - Owner: Claude, branch claude/project-thread-2a9a3m, based on main fedd87b. Rami asked to merge (2026-12-06 05:16 UTC); squash-merged as 9e06df0.
 - Deploy: Vercel Production deployments for 9e06df0 succeeded on both Git-connected projects (cave-modern-pilates-stet, cave-modern-pilates-xwqh). Live check on www.cavemodernpilates.com 05:19 UTC: /challenge still upcoming (0 leaders); practice board rebuilt after deploy shows 79 members on the board vs 81 before (2 members at 0 or below now hidden), lowest shown score 5, memberCheck 81/81, 0 failed.
