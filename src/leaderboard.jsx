@@ -520,7 +520,6 @@ export function ChallengePage() {
           <>
             <section className="lb-upcoming">
               <p className="lb-section-kicker">The challenge is on</p>
-              <p className="lb-empty">Points appear after completed attendance is recorded in Mindbody.</p>
             </section>
 
           </>
