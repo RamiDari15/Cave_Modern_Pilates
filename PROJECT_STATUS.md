@@ -3,9 +3,18 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: autopay members booking past their current pass (Claude, PR from claude/project-thread-51ikup), waiting on Rami's review and the Mindbody setting.
+- Active task: hide 0-point members from the challenge leaderboard (Claude, claude/project-thread-2a9a3m), waiting on Rami's review. Earlier: autopay members booking past their current pass (claude/project-thread-51ikup), waiting on Rami's review and the Mindbody setting.
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
+
+## Hide members at 0 points from the challenge leaderboard — 2026-12-06 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-2a9a3m, based on main fedd87b. Rami must approve before merge.
+- Ask (Rami, 2026-12-05): members are auto-enrolled, but anyone at 0 classes must not appear on the public /challenge board.
+- Before: the board only ever listed members with a scored visit, so members who never came were already off it. Gap: a member with only a no-show (-1), only stretch (0), or a class plus a no-show (net 0) was still listed with 0 or negative points.
+- Change (server/leaderboard.mjs): the public ranking keeps only members with points > 0. Applies to /api/leaderboard leaders, rankings, participants and ?mine=1 (a hidden member gets position null). Countdown progress, totals and the staff ?audit=1 breakdown are unchanged.
+- Checks: npm test 255/255 (new test: stretch-only and net-zero members absent from the public JSON; two existing tests updated because a -1 no-show member is now hidden). npm run build passes.
+- Live check before the change (2026-12-06 ~03:30 UTC, Rami's desktop browser): /challenge status upcoming, 0 leaders; live CSS and milestones chunk hashes match a build of main (main JS hash differs only through Vercel VITE_ tracking env vars). Practice board: 81 members, none at 0 or below in the top 50.
+- App impact: matching change needed only if the Cave app scores the leaderboard itself (prompt in the PR).
 
 ## Autopay members can book past their current pass — 2026-12-04 (PR open, not merged)
 - Owner: Claude, branch claude/project-thread-51ikup, based on main fae5c22. Rami must approve before merge.

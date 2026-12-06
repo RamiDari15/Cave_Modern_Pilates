@@ -403,7 +403,10 @@ async function buildLeaderboard(now, status, deps) {
   const progress = [...events].map(([id,visits]) => ({id,...scoreVisits(visits)}));
   const activeIds = progress.map(row => row.id).filter(id => profileCache.get(id)?.member);
   const memberships = await realMemberships(activeIds, token, deps);
-  const ranked = progress.filter(row => memberships.get(row.id)?.member)
+  // Only members who are actually playing go on the public board: anyone at 0
+  // (or below, from a no-show) stays off it, so the site never lists members
+  // who have not taken a challenge class (Rami, 2026-12-05).
+  const ranked = progress.filter(row => memberships.get(row.id)?.member && row.points > 0)
     .sort((a,b)=>b.points-a.points || a.reachedAt.localeCompare(b.reachedAt) || a.id.localeCompare(b.id))
     .map((row,index)=>({position:index+1,key:publicKey(row.id),name:names.get(row.id)||"Cave client",classes:row.points}));
   return {

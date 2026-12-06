@@ -95,11 +95,12 @@ test("scores completed classes from Dec 6 and deducts no-shows, skipping cancels
   assert.match(response.headers["cache-control"], /s-maxage=/);
   assert.deepEqual(body.leaders.map(({ name, classes, position }) => ({ name, classes, position })), [
     { name: "Amira H.", classes: 2, position: 1 },
-    { name: "Lina S.", classes: 2, position: 2 },
-    { name: "Noor A.", classes: -1, position: 3 }
+    { name: "Lina S.", classes: 2, position: 2 }
   ]);
   assert.equal(body.totalClasses, 4);
-  assert.equal(body.participants, 3);
+  // Noor only has a no-show (-1), so she stays off the public board.
+  assert.equal(body.participants, 2);
+  assert.doesNotMatch(JSON.stringify(body), /Noor/);
   assert.equal(body.classesHeld, 2);
   const text = JSON.stringify(body);
   assert.doesNotMatch(text, /Haddad|saleh|"101"|clientId/);
@@ -339,7 +340,8 @@ test("clients on the intro offer stay off the member board but keep their Countd
     const deps = { ...fakeDeps("2026-12-07T12:00:00", []), hasStaffSession: () => true };
     const board = fakeResponse();
     await handleLeaderboardRequest({ method: "GET" }, board, new URL("http://x/api/leaderboard"), deps);
-    assert.deepEqual(board.body.leaders.map((row) => row.name), ["Amira H.", "Noor A."]);
+    // Noor is a real member but at -1 (no-show only), so she is not shown.
+    assert.deepEqual(board.body.leaders.map((row) => row.name), ["Amira H."]);
     // Lina's reformer classes still count toward the totals and the Countdown.
     assert.equal(board.body.totalClasses, 4);
     const audit = fakeResponse();
@@ -352,5 +354,32 @@ test("clients on the intro offer stay off the member board but keep their Countd
   } finally {
     delete plans["103"];
     delete plans["104"];
+  }
+});
+
+test("members at 0 points never appear on the public board or in its JSON", async () => {
+  resetLeaderboardCaches();
+  const saved = { classes: classes.slice(), rosters: { ...rosters } };
+  // 105 took only a stretch class (0 points); 106 took a class and then no-showed (net 0).
+  classes.push(
+    { Id: 6, ClassDescription: {Name:"Cave Stretch"}, StartDateTime: "2026-12-06T11:00:00", EndDateTime: "2026-12-06T11:50:00" },
+    { Id: 7, ClassDescription: {Name:"Cave Signature"}, StartDateTime: "2026-12-07T07:00:00", EndDateTime: "2026-12-07T07:50:00" }
+  );
+  rosters[6] = [{ SignedIn:true, ClientId: "105" }];
+  rosters[2] = [...rosters[2], { SignedIn:true, ClientId: "106" }];
+  rosters[7] = [{ SignedIn:true, ClientId: "106", Missed: true }];
+  people[105] = { Id: "105", MembershipStatus: "Active", FirstName: "Sara", LastName: "Khalil" };
+  people[106] = { Id: "106", MembershipStatus: "Active", FirstName: "Maya", LastName: "Odeh" };
+  try {
+    const body = (await request("2026-12-07T12:00:00")).body;
+    assert.deepEqual(body.leaders.map((row) => row.name), ["Amira H.", "Lina S."]);
+    assert.ok(body.leaders.every((row) => row.classes > 0));
+    assert.equal(body.participants, 2);
+    assert.doesNotMatch(JSON.stringify(body), /Sara|Maya|Noor|Khalil|Odeh/);
+  } finally {
+    classes.length = 0; classes.push(...saved.classes);
+    for (const key of Object.keys(rosters)) delete rosters[key];
+    Object.assign(rosters, saved.rosters);
+    delete people[105]; delete people[106];
   }
 });
