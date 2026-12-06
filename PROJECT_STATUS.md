@@ -2,6 +2,13 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## App class lookup audit — 2026-12-06
+- Owner: Codex; isolated branch codex/class-id-date-ranges. No merge or production deployment in this task.
+- App uses the shared API, so PR #33 covers both app waitlist entry paths. No native runtime change needed.
+- Added the existing Chicago yesterday-through-90-days helper to initial member and guest booking lookups. Cancellation does not re-read /class/classes. Existing fallback and business rules unchanged.
+- Verification: 257 server tests passed. Actual app handler against merged PR #33 server and mocked Mindbody: future +6 days, today, waitlist 5/5, canceled class passed, plus 19 existing app booking checks. No real bookings, charges, guest invitations or live waitlist writes.
+- App handoff: keep using the shared API; no duplicate Mindbody class lookup/scoring. No app build required. Shared follow-up is not deployed until reviewed/merged.
+
 ## Coordination
 - Active task: website waitlist fix (claude/project-thread-d05rdm), PR open, waiting on Rami's review.
 - Release owner: none; claim and coordinate ownership before the next release.
