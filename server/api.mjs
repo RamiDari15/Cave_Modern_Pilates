@@ -3854,9 +3854,15 @@ return true;
 
 const staffToken = await getMindbodyActionToken("Waitlist booking");
 // Recheck fresh provider data so a stale browser cannot join a full waitlist.
+// Mindbody's /class/classes only searches today's date unless a date range is
+// sent, even when a class ID is given, so future classes were "not found".
 const classData = await bookingRequest("/class/classes", {
   token: staffToken,
-  params: { "request.classIds": String(classId), "request.schedulingWindow": "false" }
+  params: {
+    "request.classIds": String(classId),
+    ...classLookupDateRange(),
+    "request.schedulingWindow": "false"
+  }
 });
 const liveClass = firstListByKey(classData, "Classes").find(item => Number(item.Id) === classId);
 if (!liveClass) throw httpError(404, "This class could not be found. Please refresh the schedule.");
@@ -7094,6 +7100,18 @@ function parseScheduleDate(value) {
   const date = new Date(String(value || ""));
 
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+// Date range for looking up one class by ID: yesterday through 90 days ahead in
+// studio time (Mindbody defaults both dates to today when they are omitted).
+function classLookupDateRange(now = new Date()) {
+  const studioToday = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const base = new Date(`${studioToday}T00:00:00Z`);
+  const from = new Date(base);
+  from.setUTCDate(from.getUTCDate() - 1);
+  const to = new Date(base);
+  to.setUTCDate(to.getUTCDate() + 90);
+  return { "request.startDateTime": formatApiDate(from), "request.endDateTime": formatApiDate(to) };
 }
 
 function formatApiDate(date) {
