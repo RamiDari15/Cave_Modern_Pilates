@@ -3,12 +3,15 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: website waitlist fix (claude/project-thread-d05rdm), PR open, waiting on Rami's review.
+- Active task: none on the website. Mindbody waitlist auto-add settings are waiting on Rami to sign back in to Mindbody (or change them himself).
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
-## Fix "class could not be found" when joining a waitlist — 2026-12-06 (PR open, not merged)
-- Owner: Claude, branch claude/project-thread-d05rdm, based on main f10d7c9. Rami must approve before merge.
+## Fix "class could not be found" when joining a waitlist — 2026-12-06 (PR #33, merged)
+- Owner: Claude, branch claude/project-thread-d05rdm, based on main f10d7c9. Rami said "merge it" (2026-12-06 18:00 UTC); squash-merged as 71864b0.
+- Before merge: newest Git production deploys were f10d7c9 (= main); live CSS and milestones chunk hashes matched a build of main (main JS differs only via VITE_ env vars).
+- Deploy: Vercel Production deployments for 71864b0 succeeded on both Git-connected projects (cave-modern-pilates-stet, cave-modern-pilates-xwqh). Live check 18:04 UTC: /schedule 200, /api/mindbody/classes ok with 126 classes, 34 full with open waitlist. A signed-in live waitlist join was not run (no approved account); suggested safe check: join a class whose waitlist is already 5/5 and expect "Waitlist Full", not "could not be found".
+- Testing note: while trying to open Mindbody settings in Rami's Chrome, a click landed on sign-out and logged the staff session out. No Mindbody setting was changed.
 - Problem (2026-12-06, client text + staff): joining a waitlist on the website failed with "This class could not be found. Please refresh the schedule." for classes on Dec 11/12; staff said nobody could waitlist all week.
 - Cause: /api/mindbody/join-waitlist re-reads the class with Mindbody /class/classes using only request.classIds. Mindbody defaults StartDateTime and EndDateTime to today when they are omitted (v6 GetClassesRequest docs), so any class not on today's date came back empty. Booking was not affected because it already retries with the class date.
 - Change (server/api.mjs): the waitlist lookup now sends a date range of yesterday through 90 days ahead in studio time (classLookupDateRange). No frontend change; the capacity, pricing-option, schedule-release and cancelled checks are unchanged.
