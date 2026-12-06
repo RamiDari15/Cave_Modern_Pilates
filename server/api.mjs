@@ -1208,6 +1208,7 @@ return true;
         let classesData = await bookingRequest("/class/classes", {
           params: {
             "request.classIds": String(classId),
+            ...classLookupDateRange(),
             "request.schedulingWindow": "true"
           }
         });
@@ -6857,6 +6858,7 @@ let classData = await bookingRequest("/class/classes", {
   token: lookupToken,
   params: {
     "request.classIds": String(classId),
+    ...classLookupDateRange(),
     "request.schedulingWindow": "false"
   }
 });
