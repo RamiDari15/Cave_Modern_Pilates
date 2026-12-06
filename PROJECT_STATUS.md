@@ -3,9 +3,18 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: autopay members booking past their current pass (claude/project-thread-51ikup), waiting on Rami's review and the Mindbody setting.
+- Active task: website waitlist fix (claude/project-thread-d05rdm), PR open, waiting on Rami's review.
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
+
+## Fix "class could not be found" when joining a waitlist — 2026-12-06 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-d05rdm, based on main f10d7c9. Rami must approve before merge.
+- Problem (2026-12-06, client text + staff): joining a waitlist on the website failed with "This class could not be found. Please refresh the schedule." for classes on Dec 11/12; staff said nobody could waitlist all week.
+- Cause: /api/mindbody/join-waitlist re-reads the class with Mindbody /class/classes using only request.classIds. Mindbody defaults StartDateTime and EndDateTime to today when they are omitted (v6 GetClassesRequest docs), so any class not on today's date came back empty. Booking was not affected because it already retries with the class date.
+- Change (server/api.mjs): the waitlist lookup now sends a date range of yesterday through 90 days ahead in studio time (classLookupDateRange). No frontend change; the capacity, pricing-option, schedule-release and cancelled checks are unchanged.
+- Checks: npm test 256/256 (new tests/waitlist-future-class.test.mjs mocks Mindbody's today-only default; it fails without the fix and passes with it). npm run build passes. Not tested live: no real waitlist entry was made.
+- Mindbody (not changed by Claude): auto-moving waitlisted clients into class until 1 hour before start is a Mindbody setting (Settings > Services > Class and Course Options > Booking & Sign-in Policies: Late Cancellation Window Automation = Continue Auto-add, Waitlist Lock Window = 60 minutes). The website does not move clients itself.
+- App impact: if the Cave app looks up a class by ID alone before waitlisting, it has the same bug (prompt in the PR).
 
 ## Remove Mindbody attendance note from /challenge — 2026-12-06 (PR #32, not merged)
 - Owner: Claude, branch claude/project-thread-2a9a3m, based on main 9e06df0. Rami must approve before merge.
