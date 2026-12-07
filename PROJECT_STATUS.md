@@ -3,9 +3,16 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: website waitlist fix (claude/project-thread-d05rdm), PR open, waiting on Rami's review.
+- Active task: faster /challenge leaderboard (claude/project-thread-ec5pu3), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
+
+## Faster /challenge leaderboard loads — 2026-12-07 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-ec5pu3, based on main 71864b0. Rami must approve before merge.
+- Measured live 2026-12-07 01:13 UTC (Rami's desktop browser): /api/leaderboard?phase=live CDN HIT ~40 ms, MISS (full rebuild: Mindbody token, classes, every class roster, member lookups) ~3.0 s with only 3 classes held. Rebuild time grows with the number of classes (the 30-day practice board, 139 classes, took ~32 s cold). The CDN copy lived at most ~3 min, so the first visitor after each 3 minutes waited for a full rebuild.
+- Change: server/leaderboard.mjs publicCacheControl() keeps the same fresh window (remaining part of the 3-minute server cache) and adds stale-while-revalidate=3600 and stale-if-error=3600, dropping must-revalidate. Vercel's CDN then answers at once with the last snapshot and rebuilds in the background. Nov 19 commit e3966bb had removed stale-while-revalidate for freshness; to keep that accuracy the page (src/leaderboard.jsx + new src/leaderboardFreshness.js) now reads the snapshot's age from server clocks (Date header minus updatedAt, plus Age) and, if it is older than 3.5 min, shows it with "updating now" and fetches again after 4/8/15/30 s (bounded) until it gets the fresh one. Personal rank (?mine=1) is fetched once the board is fresh. Scoring, members-only rule, hiding 0-point members, and the 3-minute poll are unchanged.
+- Checks: npm test 259/259 (new tests/leaderboard-freshness.test.mjs; one existing cache-header assertion updated). npm run build passes. Built page with mocked API at 1280px: 40-minute-old snapshot shown at ~0.2 s with "updating now", fresh board shown at ~4.5 s, then "refreshes every few minutes". Not yet verified on the live CDN (needs deploy): expect x-vercel-cache STALE then HIT.
+- App impact: none unless the app reads /api/leaderboard; if it does, it should treat snapshots older than ~3.5 min as behind and refetch shortly.
 
 ## Fix "class could not be found" when joining a waitlist — 2026-12-06 (PR open, not merged)
 - Owner: Claude, branch claude/project-thread-d05rdm, based on main f10d7c9. Rami must approve before merge.

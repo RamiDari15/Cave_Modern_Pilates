@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LEADERBOARD } from "./leaderboardConfig.js";
+import { LEADERBOARD_CATCH_UP_DELAYS_MS, LEADERBOARD_REFRESH_MS, isSnapshotBehind, snapshotAgeMs } from "./leaderboardFreshness.js";
 import "./leaderboard.css";
 
-const REFRESH_MS = 3 * 60 * 1000;
+const REFRESH_MS = LEADERBOARD_REFRESH_MS;
 const STUDIO_TIME_ZONE = "America/Chicago";
 
 function studioMidnightMs(isoDate) {
@@ -436,10 +437,15 @@ export function ChallengePage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(phase !== "upcoming");
 
+  const [catchingUp, setCatchingUp] = useState(false);
+
   const loadingPhase = useRef(null);
+  const catchUpAttempt = useRef(0);
+  const catchUpTimer = useRef(null);
   const load = useCallback(async (currentPhase) => {
     if (loadingPhase.current === currentPhase) return;
     loadingPhase.current = currentPhase;
+    clearTimeout(catchUpTimer.current);
     try {
       // The phase in the URL gives each phase its own cached copy, so the
       // switch at midnight never shows an older phase's response.
@@ -448,6 +454,20 @@ export function ChallengePage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data?.error || "Could not load the leaderboard.");
       setBoard(data);
+      // The CDN answers at once with its last snapshot and rebuilds in the
+      // background. If this copy is behind, show it right away and fetch again
+      // in a few seconds (a bounded number of times) to pick up the fresh one.
+      const behind = isSnapshotBehind(snapshotAgeMs(data.updatedAt, response.headers.get("date"), response.headers.get("age")));
+      if (behind && catchUpAttempt.current < LEADERBOARD_CATCH_UP_DELAYS_MS.length) {
+        const delay = LEADERBOARD_CATCH_UP_DELAYS_MS[catchUpAttempt.current];
+        catchUpAttempt.current += 1;
+        setCatchingUp(true);
+        catchUpTimer.current = setTimeout(() => load(currentPhase), delay);
+        setError("");
+        return;
+      }
+      catchUpAttempt.current = 0;
+      setCatchingUp(false);
       const personal = await fetch(`/api/leaderboard?${query}&mine=1`, { cache: "no-store" });
       if (personal.ok) {
         const result = await personal.json();
@@ -474,6 +494,8 @@ export function ChallengePage() {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
+      clearTimeout(catchUpTimer.current);
+      catchUpAttempt.current = 0;
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [phase, load]);
@@ -548,7 +570,7 @@ export function ChallengePage() {
           {showBoard && board?.updatedAt && (
             <p>
               Updated {new Date(board.updatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
-              {phase === "final" ? "" : " · refreshes every few minutes"}
+              {catchingUp ? " · updating now" : phase === "final" ? "" : " · refreshes every few minutes"}
             </p>
           )}
         </div>

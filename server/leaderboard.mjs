@@ -92,16 +92,29 @@ export async function handleLeaderboardRequest(request, response, url, deps) {
       sendLeaderboardJson(response, 200, { signedIn: Boolean(clientId), yourRank, countdown: clientId ? countdown.find(row=>row.key===publicKey(String(clientId))) || {completed:0,qualified:false} : null }, "private, no-store");
       return true;
     }
-    // Do not add a fresh CDN lifetime to an already-aged server snapshot.
-    const ageSeconds = Math.max(0, (Date.now() - Date.parse(result.updatedAt)) / 1000);
-    const edgeSeconds = Math.max(0, Math.floor(RESULT_TTL_MS / 1000 - ageSeconds));
-    sendLeaderboardJson(response, 200, publicResult, result.status === "upcoming" ? "no-store" : `public, max-age=0, s-maxage=${edgeSeconds}, must-revalidate`);
+    sendLeaderboardJson(response, 200, publicResult, result.status === "upcoming" ? "no-store" : publicCacheControl(result));
   } catch (error) {
     logLeaderboardError("request failed", error);
     sendLeaderboardJson(response, 502, { error: "The leaderboard could not reach the class schedule. Try again in a minute." }, "no-store");
   }
 
   return true;
+}
+
+// The CDN keeps a snapshot fresh only for what is left of its 3-minute life,
+// so a fresh copy is never older than the server's own cache. After that the
+// CDN answers at once with the last snapshot and rebuilds it in the
+// background (stale-while-revalidate), instead of making the visitor wait
+// for every class roster to be fetched from Mindbody again. The page reads
+// the snapshot's age and fetches again within seconds when it was handed an
+// older copy, so the board on screen catches up right away (Rami, 2026-12-07).
+export const EDGE_STALE_SECONDS = 60 * 60;
+
+export function publicCacheControl(result, nowMs = Date.now()) {
+  // Do not add a fresh CDN lifetime to an already-aged server snapshot.
+  const ageSeconds = Math.max(0, (nowMs - Date.parse(result.updatedAt)) / 1000);
+  const edgeSeconds = Math.max(1, Math.floor(RESULT_TTL_MS / 1000 - ageSeconds));
+  return `public, max-age=0, s-maxage=${edgeSeconds}, stale-while-revalidate=${EDGE_STALE_SECONDS}, stale-if-error=${EDGE_STALE_SECONDS}`;
 }
 
 function sendLeaderboardJson(response, status, payload, cacheControl) {
