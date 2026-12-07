@@ -3,9 +3,23 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: website waitlist fix (claude/project-thread-d05rdm), PR open, waiting on Rami's review.
+- Active task: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
+
+## Lock final challenge results and retire the page 24 h after — 2026-12-07 (PR #36, not merged)
+- Owner: Claude, same branch/PR as the faster leaderboard below. Rami asked (2026-12-07): lock the results, show final standings for 24 hours after the final day, then remove the Countdown page and every mention of it.
+- Lock (server/leaderboard.mjs + new server/challengeResultsStore.mjs): the first board built after Dec 20 23:59:59 studio time is saved to Supabase table challenge_final_results (new migration supabase/migrations/20261207030000_create_challenge_final_results.sql; RLS on, service role only) and served from then on with no Mindbody calls. Later membership changes or Mindbody visit edits cannot change it. If the table is missing or Supabase fails, the board is rebuilt as before (unlocked) and logs [leaderboard]. The table must be created in Supabase before Dec 21; not applied yet.
+- Timeline (studio time): live through Dec 20; "Final standings" Dec 21 00:00 to 23:59 (note reads "Final results", no catch-up refetches); from Dec 22 00:00 the API returns 410 {status:"closed"} for the public board and ?mine=1, the nav tab is hidden, /challenge and /leaderboard send visitors to the home page, and an open page redirects home at the switch. Staff ?audit=1 still returns the locked breakdown (for handing out prizes).
+- Not automatic: public/sitemap.xml still lists /challenge and the code/HTML stubs remain; a cleanup PR after Dec 22 should delete them.
+- Checks: npm test 264/264 (new tests/leaderboard-final-lock.test.mjs: status dates, lock survives membership loss + roster edit on a new instance with no Mindbody calls, 410 after close, staff audit from lock, no-store and failing-store fallbacks). npm run build passes. Built site with mocked API and fake clock: Dec 7 nav shows Cave Countdown; Dec 21 10:00 and 23:30 (390px) show Final standings + "Final results"; Dec 22 /challenge and /leaderboard land on / with no Countdown tab; a page open at Dec 21 23:59:50 redirects home after midnight.
+
+## Faster /challenge leaderboard loads — 2026-12-07 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-ec5pu3, based on main 71864b0. Rami must approve before merge.
+- Measured live 2026-12-07 01:13 UTC (Rami's desktop browser): /api/leaderboard?phase=live CDN HIT ~40 ms, MISS (full rebuild: Mindbody token, classes, every class roster, member lookups) ~3.0 s with only 3 classes held. Rebuild time grows with the number of classes (the 30-day practice board, 139 classes, took ~32 s cold). The CDN copy lived at most ~3 min, so the first visitor after each 3 minutes waited for a full rebuild.
+- Change: server/leaderboard.mjs publicCacheControl() keeps the same fresh window (remaining part of the 3-minute server cache) and adds stale-while-revalidate=3600 and stale-if-error=3600, dropping must-revalidate. Vercel's CDN then answers at once with the last snapshot and rebuilds in the background. Nov 19 commit e3966bb had removed stale-while-revalidate for freshness; to keep that accuracy the page (src/leaderboard.jsx + new src/leaderboardFreshness.js) now reads the snapshot's age from server clocks (Date header minus updatedAt, plus Age) and, if it is older than 3.5 min, shows it with "updating now" and fetches again after 4/8/15/30 s (bounded) until it gets the fresh one. Personal rank (?mine=1) is fetched once the board is fresh. Scoring, members-only rule, hiding 0-point members, and the 3-minute poll are unchanged.
+- Checks: npm test 259/259 (new tests/leaderboard-freshness.test.mjs; one existing cache-header assertion updated). npm run build passes. Built page with mocked API at 1280px: 40-minute-old snapshot shown at ~0.2 s with "updating now", fresh board shown at ~4.5 s, then "refreshes every few minutes". Not yet verified on the live CDN (needs deploy): expect x-vercel-cache STALE then HIT.
+- App impact: none unless the app reads /api/leaderboard; if it does, it should treat snapshots older than ~3.5 min as behind and refetch shortly.
 
 ## Fix "class could not be found" when joining a waitlist — 2026-12-06 (PR open, not merged)
 - Owner: Claude, branch claude/project-thread-d05rdm, based on main f10d7c9. Rami must approve before merge.

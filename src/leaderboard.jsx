@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LEADERBOARD } from "./leaderboardConfig.js";
+import { LEADERBOARD_CATCH_UP_DELAYS_MS, LEADERBOARD_REFRESH_MS, isSnapshotBehind, snapshotAgeMs } from "./leaderboardFreshness.js";
 import "./leaderboard.css";
 
-const REFRESH_MS = 3 * 60 * 1000;
+const REFRESH_MS = LEADERBOARD_REFRESH_MS;
 const STUDIO_TIME_ZONE = "America/Chicago";
 
 function studioMidnightMs(isoDate) {
@@ -17,6 +18,13 @@ function studioMidnightMs(isoDate) {
 
 const START_MS = studioMidnightMs(LEADERBOARD.startDate);
 const END_MS = studioMidnightMs(LEADERBOARD.endDate) + 24 * 60 * 60 * 1000;
+// Final standings stay up for 24 hours after the final day. After that the
+// page, its nav tab and every link to it leave the site (Rami, 2026-12-07).
+const RETIRE_MS = END_MS + 24 * 60 * 60 * 1000;
+
+export function isChallengeRetired(time = Date.now()) {
+  return time >= RETIRE_MS;
+}
 
 function formatRange() {
   const fmt = (iso, opts) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", ...opts });
@@ -359,6 +367,7 @@ function formatWindowDate(isoDate) {
 
 function phaseAt(time) {
   if (time < START_MS) return "upcoming";
+  if (time >= RETIRE_MS) return "closed";
   if (time >= END_MS) return "final";
   return "live";
 }
@@ -436,10 +445,15 @@ export function ChallengePage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(phase !== "upcoming");
 
+  const [catchingUp, setCatchingUp] = useState(false);
+
   const loadingPhase = useRef(null);
+  const catchUpAttempt = useRef(0);
+  const catchUpTimer = useRef(null);
   const load = useCallback(async (currentPhase) => {
     if (loadingPhase.current === currentPhase) return;
     loadingPhase.current = currentPhase;
+    clearTimeout(catchUpTimer.current);
     try {
       // The phase in the URL gives each phase its own cached copy, so the
       // switch at midnight never shows an older phase's response.
@@ -448,6 +462,21 @@ export function ChallengePage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data?.error || "Could not load the leaderboard.");
       setBoard(data);
+      // The CDN answers at once with its last snapshot and rebuilds in the
+      // background. If this copy is behind, show it right away and fetch again
+      // in a few seconds (a bounded number of times) to pick up the fresh one.
+      // Final standings are locked, so there is nothing newer to catch up to.
+      const behind = data.status !== "final" && isSnapshotBehind(snapshotAgeMs(data.updatedAt, response.headers.get("date"), response.headers.get("age")));
+      if (behind && catchUpAttempt.current < LEADERBOARD_CATCH_UP_DELAYS_MS.length) {
+        const delay = LEADERBOARD_CATCH_UP_DELAYS_MS[catchUpAttempt.current];
+        catchUpAttempt.current += 1;
+        setCatchingUp(true);
+        catchUpTimer.current = setTimeout(() => load(currentPhase), delay);
+        setError("");
+        return;
+      }
+      catchUpAttempt.current = 0;
+      setCatchingUp(false);
       const personal = await fetch(`/api/leaderboard?${query}&mine=1`, { cache: "no-store" });
       if (personal.ok) {
         const result = await personal.json();
@@ -463,8 +492,13 @@ export function ChallengePage() {
     }
   }, []);
 
+  // Someone still on the page when it retires is sent to the home page.
   useEffect(() => {
-    if (phase === "upcoming") return undefined;
+    if (phase === "closed") window.location.replace("/");
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase === "upcoming" || phase === "closed") return undefined;
     setLoading(true);
     load(phase);
     const timer = setInterval(() => {
@@ -474,6 +508,8 @@ export function ChallengePage() {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
+      clearTimeout(catchUpTimer.current);
+      catchUpAttempt.current = 0;
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [phase, load]);
@@ -547,8 +583,14 @@ export function ChallengePage() {
           <p>No-shows deduct 1 point. Late cancellations leave your score unchanged. Ties go to the member who reached the final point total first.</p>
           {showBoard && board?.updatedAt && (
             <p>
-              Updated {new Date(board.updatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
-              {phase === "final" ? "" : " · refreshes every few minutes"}
+              {phase === "final" ? (
+                "Final results"
+              ) : (
+                <>
+                  Updated {new Date(board.updatedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                  {catchingUp ? " · updating now" : " · refreshes every few minutes"}
+                </>
+              )}
             </p>
           )}
         </div>

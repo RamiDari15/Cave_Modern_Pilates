@@ -263,7 +263,10 @@ test("refreshes share work; old corrections refresh after 15 minutes without rer
     clock += 2 * 60 * 1000;
     const cached = await run();
     assert.match(cached.headers['cache-control'], /s-maxage=50/);
-    assert.doesNotMatch(cached.headers['cache-control'], /stale-while-revalidate/);
+    // Stale copies are served at once and rebuilt in the background; the page
+    // refetches when its copy is older than one refresh cycle.
+    assert.match(cached.headers['cache-control'], /stale-while-revalidate=3600/);
+    assert.doesNotMatch(cached.headers['cache-control'], /must-revalidate/);
     corrected = true;
     clock += 60 * 1000 + 1;
     const freshToday = await run();
