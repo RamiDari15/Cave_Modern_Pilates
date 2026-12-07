@@ -3,14 +3,16 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
+- Active task: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
-## Vercel Web Analytics — 2026-12-07 (PR open, not merged)
+## Vercel Web Analytics — 2026-12-07 (PR #40, merged)
 - Owner: Claude, branch claude/project-thread-409xq1, based on main e2ab6e7. Rami asked for it (2026-12-07) after a stats check showed the site has no visitor analytics: Vercel Analytics on cave-modern-pilates-stet showed 0 / "Get Started" (the xwqh project only shows Vercel demo data). Until now the only traffic numbers were the Meta pixel (page views only, 28-day limit) and Vercel CDN request counts (include bots).
 - Change: added @vercel/analytics 2.0.1; new src/vercelAnalytics.js injects /_vercel/insights/script.js once in production builds from App's tracking effect in src/main.jsx (all pages except /front-desk, which has its own entry). beforeSend strips every query value except utm_* tags, so sign-in codes or emails never reach analytics. Privacy policy (Advertising and analytics) gained one sentence about Vercel Web Analytics (no cookies).
-- Still needed after merge: Web Analytics must be enabled on the Vercel project (Project > Analytics > Enable) or the script 404s harmlessly. Data starts from the first deploy with both in place; Pro plan includes a monthly event allowance, extra events are billed by Vercel.
+- Merged by Claude on Rami's "merge" (2026-12-07 07:41 UTC), squash commit 235fca3. Before merging, Vercel production on cave-modern-pilates-stet was e2ab6e7 = GitHub main. Production deployment for 235fca3 Ready on both Git-connected projects (stet, xwqh).
+- Web Analytics was already enabled on cave-modern-pilates-stet (its menu offers "Disable Web Analytics"); it only lacked the script. Data counts from 2026-12-07 ~07:45 UTC. Pro includes a monthly event allowance; Vercel bills extra events.
+- Live check (www.cavemodernpilates.com, Rami's desktop Chrome, 07:46 UTC): / and /schedule?utm_source=claude_check each load /_vercel/insights/script.js once (HTTP 200, sdkv 2.0.1) and send /_vercel/insights/view; pages render normally.
 - Checks: npm test 270/270 (new tests/vercel-analytics.test.mjs: URL scrubbing, production-only, loads once). npm run build passes. Built site served locally with a stub insights script at 1280px (/) and 390px (/schedule?code=abc&utm_source=ig, /pricing): script tag present once, stub loaded, URL scrubbed to /schedule?utm_source=ig, no page errors. Not verified live (needs deploy + Vercel toggle).
 
 ## Confirm before unbooking — 2026-12-07 (PR open, not merged)
