@@ -3,9 +3,15 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
+- Active task: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
+
+## Confirm before unbooking — 2026-12-07 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-3wh38h, based on main 5ad5058. Rami must approve before merge.
+- Problem (Rami, 2026-12-07): many clients were cancelling their class bookings by accident with one tap of "Unbook".
+- Change (src/main.jsx schedule, new src/cancelConfirm.js, src/styles.css): "Unbook", "Unbook Guest" and "Remove Waitlist" on /schedule now open a dialog ("Cancel your spot in <class> on <date> at <time>?") with "Keep my spot" (default focus) and "Cancel my spot". Nothing is sent to Mindbody until the client confirms; Escape, X, or tapping outside keeps the booking. If the class starts within 12 hours (studio time), the dialog shows the late-cancel note ($20 fee unless an unlimited member has a monthly waiver left, link to policies) and the button reads "Late cancel". /account only lists bookings and has no unbook button, so nothing changed there. API calls and server code unchanged.
+- Checks: npm test 268/268 (new tests/cancel-confirm.test.mjs: Chicago-time hours, 12-hour boundary, copy). npm run build passes. Built site with mocked API at 1280px and 390px: Keep, Escape, and backdrop each close with 0 cancel calls; confirming sends exactly one call. A React hook-order crash found during this test was fixed before commit. Not tested live: no real booking was cancelled.
 
 ## Lock final challenge results and retire the page 24 h after — 2026-12-07 (PR #36, not merged)
 - Owner: Claude, same branch/PR as the faster leaderboard below. Rami asked (2026-12-07): lock the results, show final standings for 24 hours after the final day, then remove the Countdown page and every mention of it.
