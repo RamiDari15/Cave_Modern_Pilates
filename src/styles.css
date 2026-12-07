@@ -1357,6 +1357,74 @@ body.interior:has(.page-prenatal-postnatal),
   }
 }
 
+/* Confirm before cancelling a booking, guest booking or waitlist spot */
+.cancel-confirm-modal {
+  width: min(100%, 460px);
+}
+
+.cancel-confirm-modal .guest-modal-header {
+  margin-bottom: 14px;
+}
+
+.cancel-confirm-question {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.cancel-confirm-note {
+  margin: 0 0 24px;
+  color: rgba(5, 5, 5, 0.62);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.cancel-confirm-note a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.cancel-confirm-late {
+  padding: 12px 14px;
+  border: 1px solid rgba(178, 34, 34, 0.28);
+  border-radius: 14px;
+  background: rgba(178, 34, 34, 0.07);
+  color: #8a1c1c;
+}
+
+.cancel-confirm-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cancel-confirm-actions .pill-button {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid var(--black);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.cancel-confirm-go {
+  background: transparent;
+  color: var(--black);
+}
+
+.cancel-confirm-go:hover:not(:disabled) {
+  border-color: #b22222;
+  color: #b22222;
+}
+
+@media (max-width: 420px) {
+  .cancel-confirm-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Guest booking modal */
 .guest-modal-overlay {
   position: fixed;

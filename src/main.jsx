@@ -3,6 +3,7 @@ import blackFridayImage from "../assets/black-friday-sale.png";
 import BlackFridayPage from "./BlackFridayPage.jsx";
 import { BlackFridayCategoryCallout, BlackFridayCompactBand, BlackFridayHomeBand } from "./BlackFridayPromo.jsx";
 import { isClassVisible } from "./scheduleVisibility.js";
+import { cancelConfirmCopy } from "./cancelConfirm.js";
 import { detectInAppBrowser, externalBrowserUrl, mindbodyPricingOptionUrl } from "./inAppBrowser.js";
 import newbieSquare from "../assets/category-newbie-square.png";
 import membershipSquare from "../assets/category-memberships-square.png";
@@ -5370,6 +5371,15 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
   const bookingGuard = React.useRef(createBookingGuard());
   const [reservationPending, setReservationPending] = useState(false);
   const [guestBookingClass, setGuestBookingClass] = useState(null);
+  const [cancelConfirm, setCancelConfirm] = useState(null);
+  // Escape closes the cancel confirmation.
+  useEffect(() => {
+    if (!cancelConfirm) return undefined;
+    const onKeyDown = (event) => { if (event.key === "Escape") setCancelConfirm(null); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [cancelConfirm]);
+
   const [guestForm, setGuestForm] = useState({ firstName: "", lastName: "", email: "", mobilePhone: "" });
   const autoBookTriggered = React.useRef(false);
   const visibleDayCount = useScheduleDayCount();
@@ -5821,6 +5831,19 @@ if (
   }
 };
 
+  const closeCancelConfirm = () => setCancelConfirm(null);
+
+  const confirmCancellation = () => {
+    const pending = cancelConfirm;
+    setCancelConfirm(null);
+    if (!pending) return;
+    if (pending.kind === "unbook") unbookClass(pending.classItem);
+    else if (pending.kind === "guest") unbookGuest(pending.classItem);
+    else if (pending.kind === "waitlist") removeFromWaitlist(pending.classItem);
+  };
+
+  const cancelCopy = cancelConfirm ? cancelConfirmCopy(cancelConfirm.kind, cancelConfirm.classItem) : null;
+
   const isLiveDataLoading = liveLoading && !liveClasses;
   const hasNoCredits = clientSession?.signedIn && eligibility !== null && !eligibility.hasUsablePricingOption;
   const guestPassBooking = eligibility?.monthlyGuestPass?.booking || null;
@@ -6033,7 +6056,7 @@ if (isDataLoading) {
       type="button"
       disabled={isBusy}
       aria-busy={isBusy && isThisUnbook}
-      onClick={() => unbookClass(classItem)}
+      onClick={() => setCancelConfirm({ kind: "unbook", classItem })}
     >
       {isThisLoading && isThisUnbook ? "Cancelling…" : "Unbook"}
     </button>
@@ -6045,7 +6068,7 @@ if (isDataLoading) {
       type="button"
       disabled={isBusy}
       aria-busy={isBusy && bookingState.operation === "remove-waitlist"}
-      onClick={() => removeFromWaitlist(classItem)}
+      onClick={() => setCancelConfirm({ kind: "waitlist", classItem })}
     >
       Remove Waitlist
     </button>
@@ -6144,7 +6167,7 @@ if (isDataLoading) {
                     type="button"
                     disabled={isBusy}
                     aria-busy={isBusy && bookingState.operation === "unbook-guest"}
-                    onClick={() => unbookGuest(classItem)}
+                    onClick={() => setCancelConfirm({ kind: "guest", classItem })}
                   >
                     Unbook Guest
                   </button>
@@ -6166,6 +6189,34 @@ if (isDataLoading) {
           );
         })}
       </div>
+      {cancelConfirm && cancelCopy ? (
+        <div className="guest-modal-overlay cancel-confirm-overlay" role="alertdialog" aria-modal="true" aria-labelledby="cancel-confirm-title" aria-describedby="cancel-confirm-question">
+          <button className="guest-modal-backdrop" type="button" onClick={closeCancelConfirm} aria-label="Close confirmation" tabIndex={-1} />
+          <div className="guest-modal cancel-confirm-modal">
+            <div className="guest-modal-header">
+              <div>
+                <p className="guest-modal-eyebrow">{cancelCopy.eyebrow}</p>
+                <h3 id="cancel-confirm-title">{cancelCopy.title}</h3>
+              </div>
+              <button className="cart-close" type="button" onClick={closeCancelConfirm} aria-label="Close">
+                <X size={20} strokeWidth={1.7} />
+              </button>
+            </div>
+            <p className="cancel-confirm-question" id="cancel-confirm-question">{cancelCopy.question}</p>
+            <p className={`cancel-confirm-note${cancelCopy.late ? " cancel-confirm-late" : ""}`} role={cancelCopy.late ? "alert" : undefined}>
+              {cancelCopy.note}{cancelConfirm.kind === "unbook" ? <> <a href={ROUTES.policies}>Studio policies</a></> : null}
+            </p>
+            <div className="cancel-confirm-actions">
+              <button className="pill-button black cancel-confirm-keep" type="button" onClick={closeCancelConfirm} autoFocus>
+                {cancelCopy.keepLabel}
+              </button>
+              <button className="pill-button cancel-confirm-go" type="button" onClick={confirmCancellation} disabled={reservationPending}>
+                {cancelCopy.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {guestBookingClass ? (
         <div className="guest-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="guest-modal-title">
           <button className="guest-modal-backdrop" type="button" onClick={closeGuestBooking} aria-label="Close guest booking" />
