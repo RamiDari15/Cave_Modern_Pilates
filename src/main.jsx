@@ -51,7 +51,7 @@ import stretchLabPartnerLogo from "../assets/local-partner-stretchlab.png";
 import qahwaPartnerLogo from "../assets/local-partner-the-qahwa.png";
 import houseOfLalaPartnerLogo from "../assets/local-partner-house-of-lala.png";
 import "./styles.css";
-import { ChallengePage } from "./leaderboard.jsx";
+import { ChallengePage, isChallengeRetired } from "./leaderboard.jsx";
 import ClassMilestones from "./ClassMilestones.jsx";
 
 const ROUTES = {
@@ -514,7 +514,12 @@ function getPageFromPath() {
     return "newbie";
   }
 
-  if (name === "leaderboard") {
+  if (name === "leaderboard" || name === "challenge") {
+    // 24 hours after the challenge ends its page is gone; old links land on home.
+    if (isChallengeRetired()) {
+      window.history.replaceState(null, "", ROUTES.home);
+      return "home";
+    }
     return "challenge";
   }
 
@@ -1104,7 +1109,8 @@ function setStructuredData(page) {
 function Header({ activePage, clientSession, isScrolled, menuOpen, onMenuToggle, onCloseMenu }) {
   const accountHref = clientSession?.signedIn ? ROUTES.account : authStartHref(ROUTES.account, { force: true });
   const accountLabel = clientSession?.signedIn ? "Account" : "Login";
-  const navItems = isBlackFridaySaleActive() ? [NAV_ITEMS[0], BLACK_FRIDAY_NAV_ITEM, ...NAV_ITEMS.slice(1)] : NAV_ITEMS;
+  const baseNavItems = isChallengeRetired() ? NAV_ITEMS.filter((item) => item.page !== "challenge") : NAV_ITEMS;
+  const navItems = isBlackFridaySaleActive() ? [baseNavItems[0], BLACK_FRIDAY_NAV_ITEM, ...baseNavItems.slice(1)] : baseNavItems;
 
   return (
     <>

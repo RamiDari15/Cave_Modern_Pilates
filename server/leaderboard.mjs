@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { isCancelledVisit } from "../src/bookingGuard.js";
 import { LEADERBOARD, leaderboardName } from "../src/leaderboardConfig.js";
 import { studioLocalNow } from "./frontDesk.mjs";
+import { challengeResultsStore } from "./challengeResultsStore.mjs";
 
 // Completed Mindbody attendance powers two separate challenges: an open
 // reformer-class Countdown and the members-only daily-capped points board.
@@ -34,6 +35,8 @@ const NOT_A_MEMBERSHIP = /\b(intro|newbie|new\s*client|first\s*time|starter|tria
 // Keyed by status so the practice board and the real board never share a result.
 const resultCache = new Map();
 const inFlight = new Map();
+// The locked final standings once loaded, so Supabase is read once per instance.
+let lockedFinal = null;
 
 // Mindbody's Client.Status is the membership status ("Active", "Non-Member",
 // "Expired", ...). MembershipStatus is only checked as a fallback.
@@ -47,6 +50,7 @@ export function resetLeaderboardCaches() {
   membershipCache.clear();
   resultCache.clear();
   inFlight.clear();
+  lockedFinal = null;
 }
 
 function requestedMode(url) {
@@ -69,8 +73,17 @@ export async function handleLeaderboardRequest(request, response, url, deps) {
     return true;
   }
 
+  // 24 hours after the final day the challenge leaves the public site
+  // (Rami, 2026-12-07). Staff can still pull the locked results breakdown.
+  const mode = requestedMode(url);
+  const now = deps.studioNow ? deps.studioNow() : studioLocalNow();
+  if (leaderboardStatus(now) === "closed" && !wantsAudit) {
+    sendLeaderboardJson(response, 410, { status: "closed", error: "The challenge has ended." }, "public, max-age=0, s-maxage=3600");
+    return true;
+  }
+
   try {
-    const result = await leaderboardSnapshot(deps, requestedMode(url));
+    const result = await leaderboardSnapshot(deps, mode);
     const { rankings = result.leaders, countdown = [], audit = null, ...publicResult } = result;
     if (wantsAudit) {
       const report = { ...publicResult, leaders: undefined, clients: audit?.clients || [], unscoredClasses: audit?.unscoredClasses || [] };
@@ -92,7 +105,7 @@ export async function handleLeaderboardRequest(request, response, url, deps) {
       sendLeaderboardJson(response, 200, { signedIn: Boolean(clientId), yourRank, countdown: clientId ? countdown.find(row=>row.key===publicKey(String(clientId))) || {completed:0,qualified:false} : null }, "private, no-store");
       return true;
     }
-    sendLeaderboardJson(response, 200, publicResult, result.status === "upcoming" ? "no-store" : publicCacheControl(result));
+    sendLeaderboardJson(response, 200, publicResult, result.status === "upcoming" ? "no-store" : result.status === "final" ? FINAL_CACHE_CONTROL : publicCacheControl(result));
   } catch (error) {
     logLeaderboardError("request failed", error);
     sendLeaderboardJson(response, 502, { error: "The leaderboard could not reach the class schedule. Try again in a minute." }, "no-store");
@@ -109,6 +122,9 @@ export async function handleLeaderboardRequest(request, response, url, deps) {
 // the snapshot's age and fetches again within seconds when it was handed an
 // older copy, so the board on screen catches up right away (Rami, 2026-12-07).
 export const EDGE_STALE_SECONDS = 60 * 60;
+
+// Final standings are locked, so the CDN may keep them longer.
+const FINAL_CACHE_CONTROL = `public, max-age=0, s-maxage=300, stale-while-revalidate=${60 * 60}, stale-if-error=${60 * 60}`;
 
 export function publicCacheControl(result, nowMs = Date.now()) {
   // Do not add a fresh CDN lifetime to an already-aged server snapshot.
@@ -127,8 +143,15 @@ function sendLeaderboardJson(response, status, payload, cacheControl) {
 
 export function leaderboardStatus(now) {
   if (now < `${LEADERBOARD.startDate}T00:00:00`) return "upcoming";
+  // Final standings stay up for the whole day after the final day, then the
+  // challenge is closed and leaves the public site.
+  if (now >= `${addDays(LEADERBOARD.endDate, 2)}T00:00:00`) return "closed";
   if (now > `${LEADERBOARD.endDate}T23:59:59`) return "final";
   return "live";
+}
+
+export function challengeId() {
+  return `${LEADERBOARD.startDate}_${LEADERBOARD.endDate}`;
 }
 
 // The dates whose classes count. The "preview" phase is a dress rehearsal for
@@ -166,10 +189,44 @@ function baseResult(now, status) {
 async function leaderboardSnapshot(deps, mode = "") {
   const now = deps.studioNow ? deps.studioNow() : studioLocalNow();
   const phase = leaderboardStatus(now);
-  const status = mode === "practice" ? "practice" : phase === "upcoming" && mode === "preview" ? "preview" : phase;
+  const status = mode === "practice" ? "practice" : phase === "upcoming" && mode === "preview" ? "preview" : phase === "closed" ? "final" : phase;
 
   if (status === "upcoming") return baseResult(now, status);
+  if (status === "final") return lockedFinalSnapshot(now, deps);
+  return cachedBuild(now, status, deps);
+}
 
+// Once the challenge ends, the first final board is saved and served from
+// then on, so the winners cannot change afterward (a membership ending, or a
+// visit edited in Mindbody). Rami asked for this 2026-12-07. If storage is
+// unavailable the board is rebuilt as before and the failure is logged.
+async function lockedFinalSnapshot(now, deps) {
+  if (lockedFinal) return lockedFinal;
+  const store = deps.finalResultsStore !== undefined ? deps.finalResultsStore : challengeResultsStore();
+  const id = challengeId();
+  if (store) {
+    try {
+      const saved = await store.read(id);
+      if (saved) return (lockedFinal = saved);
+    } catch (error) {
+      logLeaderboardError("reading locked final results", error);
+      return cachedBuild(now, "final", deps);
+    }
+  }
+  const built = await cachedBuild(now, "final", deps);
+  if (!store) return built;
+  try {
+    await store.lock(id, { ...built, locked: true, lockedAt: new Date().toISOString() });
+    // Another server instance may have locked first; its copy wins.
+    const saved = await store.read(id);
+    if (saved) return (lockedFinal = saved);
+  } catch (error) {
+    logLeaderboardError("locking final results", error);
+  }
+  return built;
+}
+
+async function cachedBuild(now, status, deps) {
   // A cached result from another phase is never reused.
   const cached = resultCache.get(status);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
