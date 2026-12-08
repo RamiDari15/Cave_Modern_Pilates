@@ -234,13 +234,14 @@ test("preview cache cannot carry scores into December 6", async () => {
   assert.deepEqual(launch.body.leaders, []);
 });
 
-test("refreshes share work; old corrections refresh after 15 minutes without rereading every 3 minutes", async () => {
+test("refreshes share work; recent rosters refresh every 3 minutes, older days every 6 hours", async () => {
   resetLeaderboardCaches();
   const realNow = Date.now;
   let clock = realNow();
   Date.now = () => clock;
   const calls = [];
-  const deps = fakeDeps("2026-12-07T12:00:00", calls);
+  // Class 3 ended at 09:50 today (40 minutes ago); class 2 was yesterday.
+  const deps = { ...fakeDeps("2026-12-07T10:30:00", calls), currentClientId: async () => "101" };
   const original = deps.bookingRequest;
   let corrected = false;
   deps.bookingRequest = async (path, options) => {
@@ -250,15 +251,16 @@ test("refreshes share work; old corrections refresh after 15 minutes without rer
     }
     return original(path, options);
   };
-  const run = async () => {
+  const run = async (query = "") => {
     const response = fakeResponse();
-    await handleLeaderboardRequest({method:"GET"}, response, new URL("http://x/api/leaderboard"), deps);
+    await handleLeaderboardRequest({method:"GET"}, response, new URL(`http://x/api/leaderboard${query}`), deps);
     return response;
   };
+  const rosterReads = () => calls.filter(p=>p==="/class/classvisits").length;
   try {
-    const responses = await Promise.all(Array.from({length:10},run));
+    const responses = await Promise.all(Array.from({length:10},() => run()));
     assert.equal(calls.filter(p=>p==="/class/classes").length,1);
-    assert.equal(calls.filter(p=>p==="/class/classvisits").length,2);
+    assert.equal(rosterReads(),2);
     assert.equal(responses[0].body.totalClasses,4);
     clock += 2 * 60 * 1000;
     const cached = await run();
@@ -269,14 +271,56 @@ test("refreshes share work; old corrections refresh after 15 minutes without rer
     assert.doesNotMatch(cached.headers['cache-control'], /must-revalidate/);
     corrected = true;
     clock += 60 * 1000 + 1;
+    // A personal-rank request reuses a board up to 5 minutes old.
+    const callsBefore = calls.length;
+    const personal = await run("?mine=1");
+    assert.equal(personal.body.signedIn, true);
+    assert.equal(calls.length, callsBefore);
     const freshToday = await run();
-    assert.equal(calls.filter(p=>p==="/class/classvisits").length,3);
+    assert.equal(rosterReads(),3, "only today's recent class is re-read");
     assert.equal(freshToday.body.totalClasses,4);
-    clock += 12 * 60 * 1000;
+    clock += 15 * 60 * 1000;
+    await run();
+    assert.equal(rosterReads(),4, "yesterday's roster is not re-read after 15 minutes");
+    clock += 6 * 60 * 60 * 1000;
     const correctedPast = await run();
     assert.equal(correctedPast.body.totalClasses,2);
-    assert.equal(calls.filter(p=>p==="/class/classvisits").length,5);
   } finally {Date.now=realNow;resetLeaderboardCaches();}
+});
+
+test("roster refresh intervals follow how long ago the class ended", async () => {
+  const { rosterTtlMs } = await import("../server/leaderboard.mjs");
+  const item = (start, end) => ({ start, end });
+  assert.equal(rosterTtlMs(item("2026-12-07T09:00:00", "2026-12-07T09:50:00"), "2026-12-07T11:00:00"), 3 * 60 * 1000 - 10 * 1000);
+  assert.equal(rosterTtlMs(item("2026-12-07T08:00:00", "2026-12-07T08:50:00"), "2026-12-07T11:00:00"), 30 * 60 * 1000);
+  assert.equal(rosterTtlMs(item("2026-12-06T18:00:00", "2026-12-06T18:50:00"), "2026-12-07T00:30:00"), 6 * 60 * 60 * 1000);
+  assert.equal(rosterTtlMs(item("2026-12-06T23:00:00", "2026-12-06T23:50:00"), "2026-12-07T00:30:00"), 3 * 60 * 1000 - 10 * 1000);
+});
+
+test("IDs Mindbody cannot name trigger the full client scan at most once per 6 hours", async () => {
+  resetLeaderboardCaches();
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  const calls = [];
+  const deps = fakeDeps("2026-12-07T12:00:00", calls);
+  const original = deps.bookingRequest;
+  deps.bookingRequest = async (path, options) => {
+    if (path === "/client/clients" && !options.params["request.clientIds"]) { calls.push("scan"); return { Clients: [] }; }
+    if (path === "/client/clients") { calls.push(path); return { Clients: options.params["request.clientIds"].filter((id) => id !== "103").map((id) => people[id]) }; }
+    return original(path, options);
+  };
+  const run = async () => { const response = fakeResponse(); await handleLeaderboardRequest({method:"GET"}, response, new URL("http://x/api/leaderboard"), deps); return response; };
+  try {
+    await run();
+    assert.equal(calls.filter((p) => p === "scan").length, 1);
+    clock += 61 * 60 * 1000;
+    await run();
+    assert.equal(calls.filter((p) => p === "scan").length, 1);
+    clock += 6 * 60 * 60 * 1000;
+    await run();
+    assert.equal(calls.filter((p) => p === "scan").length, 2);
+  } finally { Date.now = realNow; resetLeaderboardCaches(); }
 });
 
 test("?practice=1 scores the last 30 days with the real rules, before or during the challenge", async () => {

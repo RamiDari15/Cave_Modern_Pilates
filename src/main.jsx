@@ -785,6 +785,8 @@ function useStudioCache(activePage) {
   return { cache, cacheLoading };
 }
 
+const SESSION_REFRESH_COOLDOWN_MS = 60 * 1000;
+
 function useClientSession() {
   const [clientSession, setClientSessionState] = useState(null);
   const [isSessionLoading, setIsSessionLoading] = useState(true);
@@ -800,7 +802,10 @@ function useClientSession() {
       apiRequest("/api/auth/session")
         .then((data) => {
           if (isMounted) {
-            setClientSessionState(data.session || null);
+            // Keep the same object when nothing changed, so pages that reload
+            // data on a session change (saved cards, etc.) don't refetch.
+            const next = data.session || null;
+            setClientSessionState((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
           }
         })
         .catch(() => {
@@ -814,13 +819,23 @@ function useClientSession() {
           }
         });
     };
-    const refreshOnFocus = () => loadSession(false);
+    // Returning to the tab fires both focus and visibilitychange, and each
+    // session read re-checks the profile with Mindbody, so returns share one
+    // read per minute.
+    let lastLoadedAt = 0;
+    const loadSoon = () => {
+      if (Date.now() - lastLoadedAt < SESSION_REFRESH_COOLDOWN_MS) return;
+      lastLoadedAt = Date.now();
+      loadSession(false);
+    };
+    const refreshOnFocus = () => loadSoon();
     const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") {
-        loadSession(false);
+        loadSoon();
       }
     };
 
+    lastLoadedAt = Date.now();
     loadSession(true);
     window.addEventListener("focus", refreshOnFocus);
     document.addEventListener("visibilitychange", refreshWhenVisible);
@@ -1671,6 +1686,23 @@ function PoliciesPage() {
   );
 }
 
+const PRICING_CATALOG_REUSE_MS = 10 * 60 * 1000;
+let pricingCatalogRequest = null;
+let pricingCatalogRequestedAt = 0;
+
+function loadPricingCatalog(force = false) {
+  if (!force && pricingCatalogRequest && Date.now() - pricingCatalogRequestedAt < PRICING_CATALOG_REUSE_MS) {
+    return pricingCatalogRequest;
+  }
+  pricingCatalogRequestedAt = Date.now();
+  pricingCatalogRequest = apiRequest("/api/pricing/catalog").catch((error) => {
+    // A failed read is not reused.
+    pricingCatalogRequest = null;
+    throw error;
+  });
+  return pricingCatalogRequest;
+}
+
 function usePricingCatalog(store, memberships) {
   const [catalog, setCatalog] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1678,7 +1710,7 @@ function usePricingCatalog(store, memberships) {
   useEffect(() => {
     let mounted = true;
 
-    const refresh = () => apiRequest("/api/pricing/catalog")
+    const refresh = (force = false) => loadPricingCatalog(force === true)
       .then((data) => {
         if (mounted && data?.ok) {
           setCatalog(data.catalog || {});
@@ -1691,14 +1723,17 @@ function usePricingCatalog(store, memberships) {
         }
       });
 
+    // Prices rarely change: one shared request per 10 minutes for the whole
+    // page (every catalog miss costs billed Mindbody calls). Returning to the
+    // tab refreshes only once that copy is older than 10 minutes, and a sale
+    // boundary still forces a fresh read.
     refresh();
-    const boundaryTimers = Object.values(BLACK_FRIDAY_WINDOW).map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(refresh, delay + 50) : null; });
-    const timer = window.setInterval(refresh, 60000);
-    window.addEventListener("focus", refresh);
+    const boundaryTimers = Object.values(BLACK_FRIDAY_WINDOW).map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refresh(true), delay + 50) : null; });
+    const onFocus = () => refresh();
+    window.addEventListener("focus", onFocus);
     return () => {
-      window.clearInterval(timer);
       boundaryTimers.forEach(clearTimeout);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", onFocus);
       mounted = false;
     };
   }, []);

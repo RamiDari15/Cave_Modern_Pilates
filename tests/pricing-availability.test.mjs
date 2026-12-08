@@ -53,10 +53,10 @@ test("catalog drops removed options after refresh and never resurrects a snapsho
  const first=await catalog();
  assert.equal(first.memberships.length,1);
  assert.equal(first.dropIn.length,1);
- contracts=[]; services=[]; now+=61000;
+ contracts=[]; services=[]; now+=10*60*1000+1000;
  const removed=await catalog();
  assert.deepEqual(removed,{blackFriday:[],newbie:[],classPacks:[],dropIn:[],memberships:[],privateSessions:[]});
- fail=true; now+=61000;
+ fail=true; now+=10*60*1000+1000;
  assert.deepEqual(await catalog(),removed);
  Date.now=realNow;
 });
