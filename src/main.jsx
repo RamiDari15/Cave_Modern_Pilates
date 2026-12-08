@@ -745,13 +745,11 @@ function useStudioCache(activePage) {
       }
 
       try {
-        const shouldRefreshSchedule = activePage === "schedule";
-        const primaryEndpoint = shouldRefreshSchedule ? "/api/studio-cache?fresh=schedule" : "/data/studio-cache.json";
-        let response = await fetch(primaryEndpoint, { cache: "no-store" });
-
-        if (!response.ok && shouldRefreshSchedule) {
-          response = await fetch("/data/studio-cache.json", { cache: "no-store" });
-        }
+        // The schedule page reads live classes from /api/mindbody/classes, so
+        // this snapshot is only its fallback. It used to fetch a second fresh
+        // 2-month class list from Mindbody (/api/studio-cache?fresh=schedule)
+        // on every schedule visit, doubling billed calls (Rami, 2026-12-08).
+        const response = await fetch("/data/studio-cache.json", { cache: "no-store" });
 
         if (!response.ok) {
           if (isMounted) setCacheLoading(false);
@@ -771,10 +769,7 @@ function useStudioCache(activePage) {
     }
 
     loadCache();
-    pollTimer = window.setInterval(
-      loadCache,
-      activePage === "schedule" ? 10 * 60 * 1000 : STUDIO_CACHE_POLL_MS
-    );
+    pollTimer = window.setInterval(loadCache, STUDIO_CACHE_POLL_MS);
 
     return () => {
       isMounted = false;
@@ -5385,7 +5380,9 @@ function MembershipGrid({ memberships }) {
 
 function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
   const now = useScheduleClock();
-  const cachedRows = schedule.length ? schedule : FALLBACK_CACHE.schedule;
+  // Only when live classes can't load: a fresh snapshot from the server.
+  const [fallbackSchedule, setFallbackSchedule] = useState(null);
+  const cachedRows = fallbackSchedule?.length ? fallbackSchedule : schedule.length ? schedule : FALLBACK_CACHE.schedule;
   const [liveClasses, setLiveClasses] = useState(null);
   const [liveLoading, setLiveLoading] = useState(true);
   const [clientSchedule, setClientSchedule] = useState(new Map()); // classId → {visitId, status}
@@ -5433,9 +5430,18 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
       .then((data) => {
         if (!cancelled && data?.ok && Array.isArray(data.data?.classes)) {
           setLiveClasses(data.data.classes.map(normalizeLiveClassForDisplay));
+          return true;
         }
+        return false;
       })
-      .catch(() => {})
+      .catch(() => false)
+      .then(async (loaded) => {
+        if (loaded || cancelled) return;
+        const fresh = await fetch("/api/studio-cache?fresh=schedule", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const rows = normalizeStudioCache(fresh || {}).schedule;
+        if (!cancelled && rows.length) setFallbackSchedule(rows);
+      })
       .finally(() => { if (!cancelled) setLiveLoading(false); });
     return () => { cancelled = true; };
   }, []);

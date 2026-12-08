@@ -34,9 +34,9 @@ const PERSONAL_RANK_MAX_AGE_MS = 5 * 60 * 1000;
 const RESULT_TTL_MS = TODAY_ROSTER_TTL_MS;
 const MAX_LEADERS = 50;
 const PREVIEW_DAYS = 14;
-// /challenge?practice=1 is a staff practice run: the real scoring applied to
-// the last 30 days of real classes, available before, during and after the
-// challenge without touching the real board.
+// /challenge?practice=1 was a staff practice run before launch: the real
+// scoring applied to the last 30 days of real classes. After the start it
+// shows the real board.
 const PRACTICE_DAYS = 30;
 
 const rosterCache = new Map();
@@ -208,7 +208,10 @@ function baseResult(now, status) {
 async function leaderboardSnapshot(deps, mode = "", options = {}) {
   const now = deps.studioNow ? deps.studioNow() : studioLocalNow();
   const phase = leaderboardStatus(now);
-  const status = mode === "practice" ? "practice" : phase === "upcoming" && mode === "preview" ? "preview" : phase === "closed" ? "final" : phase;
+  // The practice and preview boards are pre-launch rehearsals only. Once the
+  // challenge starts, ?practice=1 shows the real board (the 30-day practice
+  // board cost ~139 billed Mindbody calls per refresh; Rami, 2026-12-08).
+  const status = phase === "upcoming" && mode === "practice" ? "practice" : phase === "upcoming" && mode === "preview" ? "preview" : phase === "closed" ? "final" : phase;
 
   if (status === "upcoming") return baseResult(now, status);
   if (status === "final") return lockedFinalSnapshot(now, deps);

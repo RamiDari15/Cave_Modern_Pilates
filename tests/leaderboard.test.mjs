@@ -323,7 +323,7 @@ test("IDs Mindbody cannot name trigger the full client scan at most once per 6 h
   } finally { Date.now = realNow; resetLeaderboardCaches(); }
 });
 
-test("?practice=1 scores the last 30 days with the real rules, before or during the challenge", async () => {
+test("?practice=1 scores the last 30 days before launch, and shows the real board once the challenge starts", async () => {
   resetLeaderboardCaches();
   const before = fakeResponse();
   await handleLeaderboardRequest({ method: "GET" }, before, new URL("http://x/api/leaderboard?practice=1"), fakeDeps("2026-12-05T12:00:00", []));
@@ -333,19 +333,18 @@ test("?practice=1 scores the last 30 days with the real rules, before or during 
   assert.deepEqual(before.body.leaders.map((row) => row.name), ["Amira H.", "Dana R."]);
   assert.equal(before.body.audit, undefined);
 
-  // During the challenge the practice board and the real board stay separate.
+  // Once the challenge starts, ?practice=1 is the real board and costs no extra Mindbody calls.
   resetLeaderboardCaches();
-  const deps = fakeDeps("2026-12-07T12:00:00", []);
-  const practice = fakeResponse();
-  await handleLeaderboardRequest({ method: "GET" }, practice, new URL("http://x/api/leaderboard?practice=1"), deps);
+  const calls = [];
+  const deps = fakeDeps("2026-12-07T12:00:00", calls);
   const live = fakeResponse();
   await handleLeaderboardRequest({ method: "GET" }, live, new URL("http://x/api/leaderboard"), deps);
-  assert.equal(practice.body.status, "practice");
-  assert.equal(practice.body.windowFrom, "2026-11-08");
-  assert.equal(live.body.status, "live");
-  assert.equal(live.body.windowFrom, "2026-12-06");
-  // The Dec 5 class counts for practice but never for the real board.
-  assert.equal(practice.body.leaders.find((row) => row.name === "Amira H.").classes, 3);
+  const callsAfterLive = calls.length;
+  const practice = fakeResponse();
+  await handleLeaderboardRequest({ method: "GET" }, practice, new URL("http://x/api/leaderboard?practice=1"), deps);
+  assert.equal(practice.body.status, "live");
+  assert.equal(practice.body.windowFrom, "2026-12-06");
+  assert.equal(calls.length, callsAfterLive);
   assert.equal(live.body.leaders.find((row) => row.name === "Amira H.").classes, 2);
 });
 
