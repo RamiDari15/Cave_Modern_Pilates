@@ -53,10 +53,19 @@ test("catalog drops removed options after refresh and never resurrects a snapsho
  const first=await catalog();
  assert.equal(first.memberships.length,1);
  assert.equal(first.dropIn.length,1);
- contracts=[]; services=[]; now+=10*60*1000+1000;
+ contracts=[]; services=[]; now+=24*60*60*1000+1000;
  const removed=await catalog();
  assert.deepEqual(removed,{blackFriday:[],newbie:[],classPacks:[],dropIn:[],memberships:[],privateSessions:[]});
- fail=true; now+=10*60*1000+1000;
+ fail=true; now+=24*60*60*1000+1000;
  assert.deepEqual(await catalog(),removed);
  Date.now=realNow;
+});
+
+test("the public price list is kept until the next midnight studio time", async () => {
+  const { msUntilStudioMidnight } = await import("../server/api.mjs");
+  // 2026-12-08 23:30 Chicago (CST, UTC-6) is 05:30 UTC on Dec 9.
+  assert.equal(msUntilStudioMidnight(Date.parse("2026-12-09T05:30:00Z")), 30 * 60 * 1000);
+  // 1 AM Detroit (EST) is midnight in Chicago: a full day until the next refresh.
+  assert.equal(msUntilStudioMidnight(Date.parse("2026-12-09T06:00:00Z")), 24 * 60 * 60 * 1000);
+  assert.equal(msUntilStudioMidnight(Date.parse("2026-12-08T18:00:00Z")), 12 * 60 * 60 * 1000);
 });

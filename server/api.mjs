@@ -71,16 +71,31 @@ const liveClassesCache = {
 };
 
 // Each catalog rebuild costs 2-3 Mindbody calls (billed past 1,000 a day).
-// Live prices are kept 10 minutes; a fallback built without Mindbody is kept
-// 1 minute so it recovers quickly. Vercel's CDN may also hold the public
-// response for 5 minutes (PRICING_CATALOG_CACHE_CONTROL).
+// Rami asked (2026-12-08) for the public price list to refresh once a night:
+// live prices are kept until the next midnight studio time, on the server and
+// on Vercel's CDN. A fallback built without Mindbody is kept 1 minute so it
+// recovers quickly. Checkout and cart quotes still price from Mindbody live.
 const pricingCatalogCache = {
   data: null,
   expiresAt: 0,
-  TTL_MS: 10 * 60 * 1000,
   FALLBACK_TTL_MS: 60 * 1000
 };
-const PRICING_CATALOG_CACHE_CONTROL = "public, max-age=0, s-maxage=300, stale-while-revalidate=3600, stale-if-error=3600";
+
+// Milliseconds from now until the next 00:00 in the studio's time zone.
+export function msUntilStudioMidnight(nowMs = Date.now()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(nowMs))
+      .map((part) => [part.type, Number(part.value)])
+  );
+  const elapsedMs = ((parts.hour * 60 + parts.minute) * 60 + parts.second) * 1000 + (nowMs % 1000);
+  return Math.max(1000, 24 * 60 * 60 * 1000 - elapsedMs);
+}
+
+function pricingCatalogCacheControl(nowMs = Date.now()) {
+  const seconds = Math.max(1, Math.floor(msUntilStudioMidnight(nowMs) / 1000));
+  return `public, max-age=0, s-maxage=${seconds}, stale-if-error=3600`;
+}
 
 const CLASS_PACK_PROMOTIONS = Object.freeze({
   BACKTOSCHOOL15: 15,
@@ -2953,7 +2968,7 @@ const clientPayload = compactObject({
     if (path === "/api/pricing/catalog" && request.method === "GET") {
 
       if (pricingCatalogCache.data && pricingCatalogCache.expiresAt > Date.now()) {
-  sendPublicJson(response, 200, pricingCatalogCache.data.source === "live" ? PRICING_CATALOG_CACHE_CONTROL : "no-store", { ...pricingCatalogCache.data, catalog: { ...pricingCatalogCache.data.catalog, blackFriday: isBlackFridaySaleActive() ? pricingCatalogCache.data.catalog.blackFriday || [] : [] }, membershipCheckoutEnabled: process.env.MINDBODY_CONTRACT_PRICES_VERIFIED === "true" });
+  sendPublicJson(response, 200, pricingCatalogCache.data.source === "live" ? pricingCatalogCacheControl() : "no-store", { ...pricingCatalogCache.data, catalog: { ...pricingCatalogCache.data.catalog, blackFriday: isBlackFridaySaleActive() ? pricingCatalogCache.data.catalog.blackFriday || [] : [] }, membershipCheckoutEnabled: process.env.MINDBODY_CONTRACT_PRICES_VERIFIED === "true" });
   return true;
 }
       const { locationId } = getBookingConfig();
@@ -3138,9 +3153,9 @@ const responseBody = {
 };
 
 pricingCatalogCache.data = responseBody;
-pricingCatalogCache.expiresAt = Date.now() + (liveServices ? pricingCatalogCache.TTL_MS : pricingCatalogCache.FALLBACK_TTL_MS);
+pricingCatalogCache.expiresAt = Date.now() + (liveServices ? msUntilStudioMidnight() : pricingCatalogCache.FALLBACK_TTL_MS);
 
-sendPublicJson(response, 200, liveServices ? PRICING_CATALOG_CACHE_CONTROL : "no-store", { ...responseBody, catalog: { ...catalog, blackFriday: isBlackFridaySaleActive() ? catalog.blackFriday || [] : [] } });
+sendPublicJson(response, 200, liveServices ? pricingCatalogCacheControl() : "no-store", { ...responseBody, catalog: { ...catalog, blackFriday: isBlackFridaySaleActive() ? catalog.blackFriday || [] : [] } });
 return true;
     }
 
