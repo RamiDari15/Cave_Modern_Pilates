@@ -558,6 +558,22 @@ test("signup phone survives OAuth and saves only after confirmation", async (t) 
     }
     searchPagination = null;
   });
+  await t.test("read-only pages reuse a profile check for one session; writes and removals always check Mindbody", async () => {
+    const cookie = createdClientCookie("77");
+    const profileChecks = () => upstreamCalls.filter(call => call.url.pathname.endsWith("/client/clientcompleteinfo")).length;
+    profileResult = {Id:"77",Active:true,Email:"signup-test@example.invalid"};
+    const before = profileChecks();
+    assert.equal((await request("/api/auth/session", {method:"GET",cookie})).status,200);
+    assert.equal((await request("/api/auth/session", {method:"GET",cookie})).status,200);
+    assert.equal(profileChecks() - before, 1, "second session read reuses the check");
+    // A different sign-in for the same client is checked on its own.
+    assert.equal((await request("/api/auth/session", {method:"GET",cookie:createdClientCookie("77")})).status,200);
+    assert.equal(profileChecks() - before, 2);
+    // Writes never use the reused check: a removed profile is refused at once.
+    profileResult = {Id:"77",Active:false};
+    assert.equal((await request("/api/account/profile", {cookie,body:{phone:"7085550123"}})).status,401);
+  });
+
   await t.test("removed studio profiles reject saved sessions and profile writes; a new profile can sign in", async () => {
     const cookie = createdClientCookie("42");
     for (const removed of [null, {Id:"42",Active:false}, {Id:"42",Email:""}]) {

@@ -70,11 +70,32 @@ const liveClassesCache = {
   TTL_MS: 2 * 60 * 1000
 };
 
+// Each catalog rebuild costs 2-3 Mindbody calls (billed past 1,000 a day).
+// Rami asked (2026-12-08) for the public price list to refresh once a night:
+// live prices are kept until the next midnight studio time, on the server and
+// on Vercel's CDN. A fallback built without Mindbody is kept 1 minute so it
+// recovers quickly. Checkout and cart quotes still price from Mindbody live.
 const pricingCatalogCache = {
   data: null,
   expiresAt: 0,
-  TTL_MS: 60 * 1000
+  FALLBACK_TTL_MS: 60 * 1000
 };
+
+// Milliseconds from now until the next 00:00 in the studio's time zone.
+export function msUntilStudioMidnight(nowMs = Date.now()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(nowMs))
+      .map((part) => [part.type, Number(part.value)])
+  );
+  const elapsedMs = ((parts.hour * 60 + parts.minute) * 60 + parts.second) * 1000 + (nowMs % 1000);
+  return Math.max(1000, 24 * 60 * 60 * 1000 - elapsedMs);
+}
+
+function pricingCatalogCacheControl(nowMs = Date.now()) {
+  const seconds = Math.max(1, Math.floor(msUntilStudioMidnight(nowMs) / 1000));
+  return `public, max-age=0, s-maxage=${seconds}, stale-if-error=3600`;
+}
 
 const CLASS_PACK_PROMOTIONS = Object.freeze({
   BACKTOSCHOOL15: 15,
@@ -2947,7 +2968,7 @@ const clientPayload = compactObject({
     if (path === "/api/pricing/catalog" && request.method === "GET") {
 
       if (pricingCatalogCache.data && pricingCatalogCache.expiresAt > Date.now()) {
-  sendJson(response, 200, { ...pricingCatalogCache.data, catalog: { ...pricingCatalogCache.data.catalog, blackFriday: isBlackFridaySaleActive() ? pricingCatalogCache.data.catalog.blackFriday || [] : [] }, membershipCheckoutEnabled: process.env.MINDBODY_CONTRACT_PRICES_VERIFIED === "true" });
+  sendPublicJson(response, 200, pricingCatalogCache.data.source === "live" ? pricingCatalogCacheControl() : "no-store", { ...pricingCatalogCache.data, catalog: { ...pricingCatalogCache.data.catalog, blackFriday: isBlackFridaySaleActive() ? pricingCatalogCache.data.catalog.blackFriday || [] : [] }, membershipCheckoutEnabled: process.env.MINDBODY_CONTRACT_PRICES_VERIFIED === "true" });
   return true;
 }
       const { locationId } = getBookingConfig();
@@ -3132,9 +3153,9 @@ const responseBody = {
 };
 
 pricingCatalogCache.data = responseBody;
-pricingCatalogCache.expiresAt = Date.now() + pricingCatalogCache.TTL_MS;
+pricingCatalogCache.expiresAt = Date.now() + (liveServices ? msUntilStudioMidnight() : pricingCatalogCache.FALLBACK_TTL_MS);
 
-sendJson(response, 200, { ...responseBody, catalog: { ...catalog, blackFriday: isBlackFridaySaleActive() ? catalog.blackFriday || [] : [] } });
+sendPublicJson(response, 200, liveServices ? pricingCatalogCacheControl() : "no-store", { ...responseBody, catalog: { ...catalog, blackFriday: isBlackFridaySaleActive() ? catalog.blackFriday || [] : [] } });
 return true;
     }
 
@@ -4784,8 +4805,44 @@ function normalizeOAuthSession(data, options = {}) {
   };
 }
 
-async function verifyStudioSession(session, response) {
+// Every signed-in request used to re-read the client's full Mindbody profile
+// (a billed call). For read-only GET requests an "active" result is reused for
+// 10 minutes per client on this server instance. Anything that changes data
+// (booking, buying, profile edits) always checks Mindbody first, and a
+// revoked or failed check is never cached.
+const VERIFIED_PROFILE_TTL_MS = 10 * 60 * 1000;
+const verifiedProfiles = new Map();
+
+export function resetVerifiedProfiles() {
+  verifiedProfiles.clear();
+}
+
+// Read-only pages that reload often. Sign-in, callbacks and every write
+// always verify with Mindbody.
+const PROFILE_CHECK_REUSE_PATHS = new Set(["/api/auth/session", "/api/account/me", "/api/client/dashboard", "/api/client/schedule", "/api/client/eligibility", "/api/client/milestones"]);
+
+function canReuseProfileCheck(request) {
+  if (String(request?.method || "GET").toUpperCase() !== "GET") return false;
+  try {
+    return PROFILE_CHECK_REUSE_PATHS.has(new URL(request.url || "/", "http://localhost").pathname);
+  } catch (_) {
+    return false;
+  }
+}
+
+// The sealed session value as sent, hashed: every sign-in gets a new one.
+function rawSessionToken(request) {
+  const cookies = parseCookies(request?.headers?.cookie || "");
+  const value = readChunkedCookie(cookies, SESSION_COOKIE) || String(request?.headers?.authorization || "");
+  return value ? createHash("sha256").update(value).digest("hex") : "";
+}
+
+async function verifyStudioSession(session, response, { allowCached = false, sessionToken = "" } = {}) {
   if (session.clientId) {
+    // Keyed to this exact signed-in session, so each new sign-in is checked fresh.
+    const verifiedKey = `${session.clientId}:${sessionToken}`;
+    allowCached = allowCached && Boolean(sessionToken);
+    if (allowCached && verifiedProfiles.get(verifiedKey) > Date.now()) return;
     let profile;
     try {
       const token = await getMindbodyActionToken("Verify studio profile access");
@@ -4798,10 +4855,15 @@ async function verifyStudioSession(session, response) {
     }
     const access = studioProfileAccess(profile, session.clientId, session.user?.email || session.user?.username);
     if (access === "revoked") {
+      verifiedProfiles.delete(verifiedKey);
       clearSessionCookie(response);
       throw httpError(401, "This Cave profile is no longer available. Create a new studio profile to use Cave again.");
     }
     if (access !== "active") throw httpError(503, "We could not verify your studio profile. Please try again.");
+    if (allowCached) {
+      if (verifiedProfiles.size > 5000) verifiedProfiles.clear();
+      verifiedProfiles.set(verifiedKey, Date.now() + VERIFIED_PROFILE_TTL_MS);
+    }
   }
 }
 
@@ -4836,7 +4898,7 @@ async function readHydratedSession(request, response) {
 
   const hydrated = await hydrateOAuthSession(session);
 
-  await verifyStudioSession(hydrated, response);
+  await verifyStudioSession(hydrated, response, { allowCached: canReuseProfileCheck(request), sessionToken: rawSessionToken(request) });
 
   if (hydrated !== session) {
     setSessionCookie(response, hydrated);
@@ -8369,6 +8431,14 @@ function enforceGiftCardRateLimit(request) {
   if (current.count > GIFT_CARD_RATE_LIMIT.count) {
     throw httpError(429, "Too many gift-card attempts. Please wait 15 minutes and try again.");
   }
+}
+
+// For responses that are the same for every visitor, so Vercel's CDN can share them.
+function sendPublicJson(response, status, cacheControl, payload) {
+  response.statusCode = status;
+  response.setHeader("Content-Type", "application/json; charset=utf-8");
+  response.setHeader("Cache-Control", cacheControl);
+  response.end(JSON.stringify(payload));
 }
 
 function sendJson(response, status, payload) {
