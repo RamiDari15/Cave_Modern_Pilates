@@ -1191,8 +1191,8 @@ function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSess
   const pricingCategory = PRICING_CATEGORIES.find((category) => category.page === page);
 
   if (pricingCategory) {
-    if (isBlackFridaySaleActive() && ["newbie", "classPacks", "memberships"].includes(pricingCategory.key)) return <><BlackFridayCategoryCallout categoryKey={pricingCategory.key} /><PricingCategoryPage category={pricingCategory} store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} cart={cart} /></>;
-    return <PricingCategoryPage category={pricingCategory} store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} cart={cart} />;
+    if (isBlackFridaySaleActive() && ["newbie", "classPacks", "memberships"].includes(pricingCategory.key)) return <><BlackFridayCategoryCallout categoryKey={pricingCategory.key} /><PricingCategoryPage category={pricingCategory} store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} setClientSession={setClientSession} isSessionLoading={isSessionLoading} cart={cart} /></>;
+    return <PricingCategoryPage category={pricingCategory} store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} setClientSession={setClientSession} isSessionLoading={isSessionLoading} cart={cart} />;
   }
 
   if (page === "schedule") {
@@ -2429,7 +2429,7 @@ function NewClientCheckout({ item, returnTo, onClose, onCreated }) {
   const [status, setStatus] = useState({ type: "", message: "", loginUrl: "" });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const signInHref = authStartHref(returnTo);
-  const isIntro = String(item.id) === "100066";
+  const isIntro = String(item.id) === "100066" || isTwoWeekUnlimitedIntro(item);
   const set = (field) => (event) => {
     const value = event.target.type === "checkbox" ? event.target.checked : event.target.value;
     setForm((current) => ({ ...current, [field]: value }));
@@ -2502,15 +2502,38 @@ function NewClientCheckout({ item, returnTo, onClose, onCreated }) {
           <button className="book-class" type="submit" disabled={isSubmitting}>{isSubmitting ? "Creating account…" : "Continue to payment"}</button>
           <p className="payment-safe-note">Next you’ll add a card. It’s saved securely to your studio account in Mindbody, and Cave never stores card numbers.</p>
         </form>
-        {isIntro ? <a className="new-client-fallback" href={mindbodyPricingOptionUrl(item.id)} target="_blank" rel="noreferrer">Having trouble? Buy the $59 intro on Mindbody instead</a> : null}
+        {isIntro ? <a className="new-client-fallback" href={mindbodyPricingOptionUrl(item.id)} target="_blank" rel="noreferrer">Having trouble? Buy the {compactPrice(item.price)} intro on Mindbody instead</a> : null}
       </div>
     </div>,
     document.body
   );
 }
 
-function PricingCategoryPage({ category, store, memberships, clientSession, cart }) {
+function PricingCategoryPage({ category, store, memberships, clientSession, setClientSession, isSessionLoading, cart }) {
   const groups = usePricingCatalog(store, memberships);
+  // New clients on the new-client pages (where intro ads land) buy without a
+  // Mindbody login: name, email, phone and waiver, then the card + pay step.
+  const newClientCheckout = category.key === "newbie" && typeof setClientSession === "function";
+  const signedOut = !isSessionLoading && !clientSession?.signedIn;
+  const [checkoutItem, setCheckoutItem] = useState(null);
+  const [pendingBuy, setPendingBuy] = useState(() => newClientCheckout ? new URLSearchParams(window.location.search).get("buy") || "" : "");
+  const clearPendingBuy = () => {
+    setPendingBuy("");
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("buy")) {
+      url.searchParams.delete("buy");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  };
+  const buyReturnTo = (item) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("buy", offerKey(item));
+    return `${url.pathname}${url.search}`;
+  };
+  const startNewClientCheckout = (item) => {
+    trackInitiateCheckout([{ name: item.name, price: item.price, quantity: 1 }]);
+    setCheckoutItem(item);
+  };
   const categoryItems = groups[category.key] || [];
   const introViewRequested = category.key === "newbie" && new URLSearchParams(window.location.search).get("offer") === "intro";
   const featuredIntro = categoryItems.find(item => isTwoWeekUnlimitedIntro(item) && item.sellOnline !== false);
@@ -2525,7 +2548,9 @@ function PricingCategoryPage({ category, store, memberships, clientSession, cart
     category.key === "newbie" ? Number(b.id === introPack?.id) - Number(a.id === introPack?.id) : 0
   );
   const claimIntro = () => {
-    if (!introPack || !cart) return;
+    if (!introPack) return;
+    if (newClientCheckout && signedOut) return startNewClientCheckout(introPack);
+    if (!cart) return;
     if (cart.items.some((item) => item.id === introPack.id)) cart.open();
     else cart.addItem(introPack);
   };
@@ -2566,11 +2591,12 @@ function PricingCategoryPage({ category, store, memberships, clientSession, cart
             <p>Unlimited reformer classes for {compactPrice(featuredIntro.price)}. New clients only.</p>
             <p>No reformer experience needed. We’ll help you get set up and guide you through every move.</p>
             <div className="intro-offer-actions">
-              <button className="pill-button black" type="button" onClick={claimIntro} disabled={!cart}>Get my 14 days · {compactPrice(featuredIntro.price)}</button>
+              <button className="pill-button black" type="button" onClick={() => newClientCheckout && signedOut ? startNewClientCheckout(featuredIntro) : claimIntro()} disabled={!cart && !(newClientCheckout && signedOut)}>Get my 14 days · {compactPrice(featuredIntro.price)}</button>
               <a href={ROUTES.newbie}>See all new-client offers <span aria-hidden="true">↗</span></a>
             </div>
+            {newClientCheckout && signedOut ? <p className="bf-new-client-note"><strong>New to Cave?</strong> Continue with your name, email and phone. No Mindbody account or app needed.</p> : null}
           </div>
-        ) : category.key === "newbie" && items.length === 1 && introPack ? <NewbieIntroLead onClaim={claimIntro} available={Boolean(cart)} /> : null}
+        ) : category.key === "newbie" && items.length === 1 && introPack ? <NewbieIntroLead onClaim={claimIntro} available={Boolean(cart) || (newClientCheckout && signedOut)} /> : null}
       </section>
 
       <section className="pricing-store pricing-store-page section" id="purchase-options" aria-label={`${category.title} purchase options`}>
@@ -2590,6 +2616,9 @@ function PricingCategoryPage({ category, store, memberships, clientSession, cart
                 onCardAdded={refreshCards}
                 onAddToCart={cart && item.kind === "service" ? () => cart.addItem(item) : undefined}
                 onPurchaseSuccess={refreshCards}
+                onSignedOutBuy={newClientCheckout ? setCheckoutItem : undefined}
+                autoOpen={Boolean(pendingBuy) && pendingBuy === offerKey(item)}
+                onAutoOpened={clearPendingBuy}
               />
             ))}
           </div>
@@ -2600,9 +2629,13 @@ function PricingCategoryPage({ category, store, memberships, clientSession, cart
 
       </div>
 
+      {checkoutItem ? <NewClientCheckout item={checkoutItem} returnTo={buyReturnTo(checkoutItem)}
+        onClose={() => setCheckoutItem(null)}
+        onCreated={(session) => { setPendingBuy(offerKey(checkoutItem)); setCheckoutItem(null); setClientSession(session); }} /> : null}
+
       {category.key === "newbie" ? <>
         <NewbieWhatToExpect />
-        {!isIntroOffer && items.length === 1 && introPack && cart && !cart.isOpen ? <button className="pill-button black newbie-sticky-cta" onClick={claimIntro}>Claim my intro · {compactPrice(introPack.price)}</button> : null}
+        {!isIntroOffer && items.length === 1 && introPack && ((cart && !cart.isOpen) || (newClientCheckout && signedOut)) && !checkoutItem ? <button className="pill-button black newbie-sticky-cta" onClick={claimIntro}>Claim my intro · {compactPrice(introPack.price)}</button> : null}
       </> : null}
 
       {cart && totalQty > 0 ? (
