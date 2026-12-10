@@ -13,18 +13,35 @@ import { challengeResultsStore } from "./challengeResultsStore.mjs";
 const MINDBODY_CONCURRENCY = 4;
 // Expire just before the browser poll so network timing cannot reuse a full cycle.
 const TODAY_ROSTER_TTL_MS = 3 * 60 * 1000 - 10 * 1000;
-const PAST_ROSTER_TTL_MS = 15 * 60 * 1000;
-const PROFILE_TTL_MS = 3 * 60 * 1000;
+// Mindbody bills every call past 1,000 a day, and rebuilding every roster
+// every 15 minutes was most of Cave's Nov-Dec 2026 bill. A roster only
+// changes much while its class is fresh, so it is re-read every 3 minutes
+// until 2 hours after the class ends, then every 30 minutes for the rest of
+// that studio day, then every 6 hours (Rami, 2026-12-08). The final board
+// re-reads every roster once before it is locked.
+const RECENT_CLASS_WINDOW_MS = 2 * 60 * 60 * 1000;
+const SAME_DAY_ROSTER_TTL_MS = 30 * 60 * 1000;
+const PAST_ROSTER_TTL_MS = 6 * 60 * 60 * 1000;
+// Names and Mindbody Active status rarely change; the real membership check
+// below has its own 30-minute cache.
+const PROFILE_TTL_MS = 60 * 60 * 1000;
+// IDs the batched name lookup could not resolve. The full client-list scan
+// (up to 25 calls) runs for them at most once per 6 hours.
+const UNRESOLVED_NAME_TTL_MS = 6 * 60 * 60 * 1000;
+// A signed-in visitor's own rank may come from a board up to 5 minutes old,
+// so ?mine=1 (which the CDN cannot cache) never forces a rebuild by itself.
+const PERSONAL_RANK_MAX_AGE_MS = 5 * 60 * 1000;
 const RESULT_TTL_MS = TODAY_ROSTER_TTL_MS;
 const MAX_LEADERS = 50;
 const PREVIEW_DAYS = 14;
-// /challenge?practice=1 is a staff practice run: the real scoring applied to
-// the last 30 days of real classes, available before, during and after the
-// challenge without touching the real board.
+// /challenge?practice=1 was a staff practice run before launch: the real
+// scoring applied to the last 30 days of real classes. After the start it
+// shows the real board.
 const PRACTICE_DAYS = 30;
 
 const rosterCache = new Map();
 const profileCache = new Map();
+const unresolvedNames = new Map();
 // clientId -> { member, plans, expiresAt } from Mindbody's active memberships.
 const membershipCache = new Map();
 const MEMBERSHIP_TTL_MS = 30 * 60 * 1000;
@@ -47,6 +64,7 @@ function isMemberClient(client) {
 export function resetLeaderboardCaches() {
   rosterCache.clear();
   profileCache.clear();
+  unresolvedNames.clear();
   membershipCache.clear();
   resultCache.clear();
   inFlight.clear();
@@ -83,7 +101,8 @@ export async function handleLeaderboardRequest(request, response, url, deps) {
   }
 
   try {
-    const result = await leaderboardSnapshot(deps, mode);
+    const mine = url.searchParams.get("mine") === "1";
+    const result = await leaderboardSnapshot(deps, mode, mine ? { maxAgeMs: PERSONAL_RANK_MAX_AGE_MS } : {});
     const { rankings = result.leaders, countdown = [], audit = null, ...publicResult } = result;
     if (wantsAudit) {
       const report = { ...publicResult, leaders: undefined, clients: audit?.clients || [], unscoredClasses: audit?.unscoredClasses || [] };
@@ -99,7 +118,7 @@ export async function handleLeaderboardRequest(request, response, url, deps) {
       }
       return true;
     }
-    if (url.searchParams.get("mine") === "1") {
+    if (mine) {
       const clientId = await deps.currentClientId(request);
       const yourRank = clientId ? rankings.find((row) => row.key === publicKey(String(clientId))) || { position: null, classes: 0 } : null;
       sendLeaderboardJson(response, 200, { signedIn: Boolean(clientId), yourRank, countdown: clientId ? countdown.find(row=>row.key===publicKey(String(clientId))) || {completed:0,qualified:false} : null }, "private, no-store");
@@ -186,14 +205,17 @@ function baseResult(now, status) {
   };
 }
 
-async function leaderboardSnapshot(deps, mode = "") {
+async function leaderboardSnapshot(deps, mode = "", options = {}) {
   const now = deps.studioNow ? deps.studioNow() : studioLocalNow();
   const phase = leaderboardStatus(now);
-  const status = mode === "practice" ? "practice" : phase === "upcoming" && mode === "preview" ? "preview" : phase === "closed" ? "final" : phase;
+  // The practice and preview boards are pre-launch rehearsals only. Once the
+  // challenge starts, ?practice=1 shows the real board (the 30-day practice
+  // board cost ~139 billed Mindbody calls per refresh; Rami, 2026-12-08).
+  const status = phase === "upcoming" && mode === "practice" ? "practice" : phase === "upcoming" && mode === "preview" ? "preview" : phase === "closed" ? "final" : phase;
 
   if (status === "upcoming") return baseResult(now, status);
   if (status === "final") return lockedFinalSnapshot(now, deps);
-  return cachedBuild(now, status, deps);
+  return cachedBuild(now, status, deps, options);
 }
 
 // Once the challenge ends, the first final board is saved and served from
@@ -226,14 +248,15 @@ async function lockedFinalSnapshot(now, deps) {
   return built;
 }
 
-async function cachedBuild(now, status, deps) {
+async function cachedBuild(now, status, deps, { maxAgeMs = 0 } = {}) {
   // A cached result from another phase is never reused.
   const cached = resultCache.get(status);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (cached && maxAgeMs && Date.now() - cached.builtAt <= maxAgeMs) return cached.value;
   if (!inFlight.has(status)) {
     const promise = buildLeaderboard(now, status, deps)
       .then((value) => {
-        resultCache.set(status, { value, expiresAt: Date.now() + RESULT_TTL_MS });
+        resultCache.set(status, { value, builtAt: Date.now(), expiresAt: Date.now() + RESULT_TTL_MS });
         return value;
       })
       .finally(() => {
@@ -311,9 +334,16 @@ function visitClientId(visit) {
   return String(visit?.ClientId || visit?.Client?.Id || "");
 }
 
-async function classRoster(classItem, today, token, deps) {
+export function rosterTtlMs(classItem, now, nowMs = Date.now()) {
+  // now and class times are studio-local "YYYY-MM-DDTHH:MM:SS" strings.
+  const endedMs = Date.parse(`${now}Z`) - Date.parse(`${classItem.end || classItem.start}Z`);
+  if (!(endedMs >= RECENT_CLASS_WINDOW_MS)) return TODAY_ROSTER_TTL_MS;
+  return classItem.start.slice(0, 10) === now.slice(0, 10) ? SAME_DAY_ROSTER_TTL_MS : PAST_ROSTER_TTL_MS;
+}
+
+async function classRoster(classItem, now, token, deps, { fresh = false } = {}) {
   const cached = rosterCache.get(classItem.classId);
-  if (cached && cached.expiresAt > Date.now()) return cached.visits;
+  if (!fresh && cached && cached.expiresAt > Date.now()) return cached.visits;
 
   let data;
   try {
@@ -337,7 +367,7 @@ async function classRoster(classItem, today, token, deps) {
   }
   const rows = visits.map(visit => ({clientId: visitClientId(visit), cancelled: isCancelledVisit(visit), lateCancelled: visit.LateCancelled === true || /late/i.test(String(visit.Status || visit.VisitStatus || "")), missed: visit.Missed === true || /no.?show|missed/i.test(String(visit.Status || visit.VisitStatus || "")), completed: true})).filter(visit => visit.clientId);
   const unique = [...new Map(rows.map(row => [row.clientId,row])).values()];
-  const ttl = classItem.start.slice(0, 10) < today ? PAST_ROSTER_TTL_MS : TODAY_ROSTER_TTL_MS;
+  const ttl = rosterTtlMs(classItem, now);
   rosterCache.set(classItem.classId, { visits: unique, expiresAt: Date.now() + ttl });
   return unique;
 }
@@ -380,7 +410,9 @@ async function clientNames(clientIds, token, deps) {
 
   // Some Mindbody sites do not return matches for the batched ID filter.
   // Resolve remaining IDs from a bounded, paginated client list instead.
-  if (clientIds.some((id) => !names.has(id))) {
+  const unresolved = clientIds.filter((id) => !names.has(id));
+  const scanNeeded = unresolved.some((id) => !(unresolvedNames.get(id) > Date.now()));
+  if (scanNeeded) {
     const clients = await pagedList(deps, "/client/clients", {}, "Clients", token, 5000);
     for (const client of clients) {
       if (!client?.FirstName) continue;
@@ -390,6 +422,9 @@ async function clientNames(clientIds, token, deps) {
         profileCache.set(id, { name, fullName: fullName(client), member: isMemberClient(client), expiresAt: Date.now() + PROFILE_TTL_MS });
         if (clientIds.includes(id)) names.set(id, name);
       }
+    }
+    for (const id of unresolved) {
+      if (!names.has(id)) unresolvedNames.set(id, Date.now() + UNRESOLVED_NAME_TTL_MS);
     }
   }
   return names;
@@ -451,7 +486,8 @@ async function buildLeaderboard(now, status, deps) {
     .filter((item) => item.start >= `${window.from}T00:00:00` && item.start <= `${window.to}T23:59:59` && item.end && item.end <= now);
 
   const uniqueClasses = [...new Map(finished.map((item) => [item.classId, item])).values()];
-  const rosters = await mapLimit(uniqueClasses, MINDBODY_CONCURRENCY, (item) => classRoster(item, today, token, deps));
+  // The final board is locked once, so it reads every roster fresh.
+  const rosters = await mapLimit(uniqueClasses, MINDBODY_CONCURRENCY, (item) => classRoster(item, now, token, deps, { fresh: status === "final" }));
 
   const events = new Map();
   // Staff-only detail for checking the board against Mindbody.
