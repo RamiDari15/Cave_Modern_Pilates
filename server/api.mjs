@@ -5,7 +5,7 @@ import { studioProfileAccess } from "./studioProfileAccess.mjs";
 import { deletionServices, deletionIdentity, requestReceipt, submitDeletionRequest, sessionPredatesErasure } from "./deletionRequests.mjs";
 import { deletionHandoff } from "./accountDeletion.mjs";
 import { createBookingSingleFlight } from "./bookingGuard.mjs";
-import { isActiveClassBooking, isCancelledVisit } from "../src/bookingGuard.js";
+import { findSameDayConflict, isActiveClassBooking, isCancelledVisit, isStretchClassName, sameDayConflictMessage, visitClassName } from "../src/bookingGuard.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -1295,6 +1295,14 @@ return true;
 
         if (!guestProfile?.clientId) {
           throw httpError(502, "The guest profile could not be created in Mindbody.");
+        }
+
+        // A guest spot booked under the member's own email would book the
+        // member into the same class twice.
+        if (String(guestProfile.clientId) === String(memberClientId)) {
+          const error = httpError(409, "That email belongs to your own account. Enter your guest’s own email to book them.");
+          error.bookingCode = "GUEST_IS_MEMBER";
+          throw error;
         }
 
         if (hasUnlimitedMembership) {
@@ -3889,6 +3897,14 @@ const liveClass = firstListByKey(classData, "Classes").find(item => Number(item.
 if (!liveClass) throw httpError(404, "This class could not be found. Please refresh the schedule.");
 await assertScheduleRelease(liveClass, clientId, session);
 if (liveClass.IsCanceled) throw httpError(409, "This class has been canceled.");
+if (!isStretchClassName(liveClassName(liveClass))) {
+  const waitlistDate = String(liveClass.StartDateTime || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(waitlistDate)) throw httpError(503, "We could not verify this class date. Please refresh the schedule.");
+  // Mindbody auto-adds from the waitlist, so a waitlist spot on a day the client
+  // already has a class would turn into a second class that day.
+  const dayVisits = await fetchClientVisitsForDate(clientId, waitlistDate, staffToken);
+  await assertNoSameDayConflict(dayVisits, liveClass, classId, waitlistDate, staffToken);
+}
 if (!isClassFree(liveClass)) {
    const clientInfo = await fetchClientCompleteInfo(clientId, session);
 
@@ -6890,6 +6906,54 @@ async function assertScheduleRelease(classItem, clientId, session) {
   throw error;
 }
 
+function liveClassName(classItem) {
+  return String(classItem?.ClassDescription?.Name || classItem?.Name || classItem?.ClassName || "").trim();
+}
+
+// Studio rule: one class per day per client, except Cave Stretch. Visits must be
+// the client's schedule for the class's studio date (includes past visits that day).
+async function assertNoSameDayConflict(visits, classItem, classId, classDate, token) {
+  const className = liveClassName(classItem);
+  if (isStretchClassName(className)) return;
+  const classNameById = new Map();
+  const unnamed = visits.some((visit) => Number(visit?.ClassId || visit?.Class?.Id) && !visitClassName(visit));
+  if (unnamed) {
+    try {
+      const dayClasses = firstListByKey(await bookingRequest("/class/classes", {
+        token,
+        params: { "request.startDateTime": classDate, "request.endDateTime": classDate,
+          "request.schedulingWindow": "false", "request.hideCanceledClasses": "false", "request.limit": "200" }
+      }), "Classes");
+      for (const item of dayClasses) classNameById.set(Number(item.Id), liveClassName(item));
+    } catch (error) {
+      console.warn("[same-day-rule] Could not look up class names; unnamed bookings count as classes:", error.message);
+    }
+  }
+  const conflict = findSameDayConflict(visits, { classId, className, classNameById });
+  if (!conflict) return;
+  const conflictName = visitClassName(conflict) || classNameById.get(Number(conflict.ClassId || conflict.Class?.Id)) || "";
+  const err = httpError(409, sameDayConflictMessage(conflict, conflictName));
+  err.bookingCode = "ONE_CLASS_PER_DAY";
+  throw err;
+}
+
+async function fetchClientVisitsForDate(clientId, classDate, token) {
+  const all = [];
+  for (let offset = 0; ; offset += 200) {
+    const schedule = await bookingRequest("/client/clientschedule", {
+      token,
+      params: { "request.clientId": clientId, "request.startDate": classDate, "request.endDate": classDate,
+        "request.includeWaitlistEntries": "true", "request.limit": "200", "request.offset": String(offset) }
+    });
+    const visits = schedule?.ClientSchedule?.Visits ?? schedule?.Visits;
+    if (!Array.isArray(visits)) throw httpError(503, "We could not verify your reservations. Please refresh before trying again.");
+    all.push(...visits);
+    if (visits.length < 200) break;
+    if (offset >= 2000) throw httpError(503, "We could not verify all your reservations. Please contact the studio.");
+  }
+  return all;
+}
+
 async function bookClassWithValidation(session, classId, clientServiceId, classHint = {}) {
   const clientId = await resolveSessionClientId(session);
   if (!clientId) throw httpError(400, "We could not match your login to a studio account. Please sign out and try again.");
@@ -6975,6 +7039,7 @@ if (!classItem) {
   const staffToken = await getMindbodyActionToken("Class booking");
   const classDate = String(classItem.StartDateTime || classHint.startDateTime || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(classDate)) throw httpError(503, "We could not verify this class date. Please refresh the schedule.");
+  const sameDayVisits = [];
   for (let offset = 0; ; offset += 200) {
     const schedule = await bookingRequest("/client/clientschedule", {
       token: staffToken,
@@ -6985,9 +7050,11 @@ if (!classItem) {
     if (!Array.isArray(visits)) throw httpError(503, "We could not verify your reservations. Please refresh before trying again.");
     const existing = visits.find((visit) => isActiveClassBooking(visit, classId));
     if (existing) return { alreadyBooked: true, Visit: existing };
+    sameDayVisits.push(...visits);
     if (visits.length < 200) break;
     if (offset >= 2000) throw httpError(503, "We could not verify all your reservations. Please contact the studio.");
   }
+  await assertNoSameDayConflict(sameDayVisits, classItem, classId, classDate, lookupToken);
 
   if (classItem.IsCanceled) {
     const err = httpError(400, "This class has been canceled.");
