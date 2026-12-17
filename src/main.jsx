@@ -22,7 +22,7 @@ import { Clock, UserRound, Bot, CalendarDays, ChevronLeft, ChevronRight, Gift, I
 import { FALLBACK_CACHE } from "./studioCache";
 import { NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
-import { getGuestPassPeriod, hasAvailableMonthlyGuestPass } from "./guestPass";
+import { getGuestPassPeriod, hasAvailableMonthlyGuestPass, isGuestPassRestrictedClass } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
 import { BLACK_FRIDAY_WINDOW, isBlackFridayOffer, isBlackFridaySaleActive, isBlackFridayVisible, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible, isOctoberBuyThreeGetOnePackage, withoutOctoberBuyThreeGetOnePackage } from "./promotionWindows";
 import {
@@ -6112,11 +6112,10 @@ if (isDataLoading) {
           let actionButton;
           const isBusy = isThisLoading || reservationPending;
           const effectiveBooked = isBooked || isThisBookingSuccess;
-          const isGuestPassRestrictedClass =
-            /yalla\s*move|cave\s*intensified|latin\s*night/i.test(String(classItem.className || ""));
+          const isGuestRestricted = isGuestPassRestrictedClass(classItem.className);
           const canBookGuest =
             hasAvailableGuestPass &&
-            !isGuestPassRestrictedClass &&
+            !isGuestRestricted &&
             liveStatus !== "Canceled" &&
             !shouldWaitlist;
           if (liveStatus === "Canceled") {
@@ -6256,6 +6255,8 @@ if (isDataLoading) {
                   >
                     Book Guest
                   </button>
+                ) : hasAvailableGuestPass && isGuestRestricted && liveStatus !== "Canceled" ? (
+                  <p className="row-status guest-pass-note">Guest passes can’t be used for this class.</p>
                 ) : null}
                 {Number(bookingState.classId) === Number(classItem.id) && bookingState.type !== "loading" && bookingState.message ? (
                   <p className={`row-status ${bookingState.type}`} role={bookingState.type === "error" ? "alert" : "status"}>{bookingState.message}</p>

@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { NO_SHOW_POLICY_PARAGRAPHS } from "../src/studioPolicies.js";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "../src/phone.js";
-import { getGuestPassPeriod } from "../src/guestPass.js";
+import { getGuestPassPeriod, isGuestPassRestrictedClass } from "../src/guestPass.js";
 import { isBlackFridaySaleActive, isBlackFridayServiceReady, isBlackFridayOffer, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible } from "../src/promotionWindows.js";
 import { cartPurchaseEvents, buildMetaEvent, recordConversion } from "./adConversions.mjs";
 import { supportedMembershipQuote, membershipQuoteMatches, normalizeMindbodyContract } from "./contract-catalog.mjs";
@@ -1268,7 +1268,7 @@ return true;
           throw httpError(409, "This class is no longer available.");
         }
 
-        if (/yalla\s*move|cave\s*intensified|latin\s*night/i.test(className)) {
+        if (isGuestPassRestrictedClass(className)) {
           throw httpError(403, "Guest passes cannot be used for this specialty class.");
         }
 

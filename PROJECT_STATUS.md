@@ -3,9 +3,17 @@
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
 ## Coordination
-- Active task: one class per day except Cave Stretch (claude/project-thread-ewdoxr), PR #42 open, waiting on Rami. Also: no-login checkout for the $65 intro on /newbie (claude/project-thread-yoxe0r), PR open, waiting on Rami's review. Also: cut Mindbody API calls (claude/project-thread-aqnqje), PR open, waiting on Rami's review. Also: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
+- Active task: allow guest passes in Yalla Move (claude/project-thread-b17ghz), PR open, waiting on Rami. Also: one class per day except Cave Stretch (claude/project-thread-ewdoxr), PR #42 open, waiting on Rami. Also: no-login checkout for the $65 intro on /newbie (claude/project-thread-yoxe0r), PR open, waiting on Rami's review. Also: cut Mindbody API calls (claude/project-thread-aqnqje), PR open, waiting on Rami's review. Also: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
+
+## Guest passes allowed in Yalla Move x Cave — 2026-12-17 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-b17ghz, based on main 1066066. Rami must approve before merge.
+- Report (front desk via Rami, 2026-12-16): a member couldn't book her guest into Wed 12/23 7:40 PM Yalla Move.
+- Cause: website code, not Mindbody. Since the guest-pass feature (37970f4, Jul 2026) /schedule hid "Book Guest" and /api/mindbody/book-guest returned 403 "Guest passes cannot be used for this specialty class." for any class named Yalla Move, Cave Intensified or Latin Night. Nothing on the site explained it. Yalla Move is now the weekly Wed 7:40 PM all-levels Cave Signature format class (Mindbody name "Yalla move x Cave signature ", description id 8).
+- Change: the excluded-class rule lives in one place, src/guestPass.js isGuestPassRestrictedClass, used by the schedule and the server. Yalla Move removed from it; Cave Intensified and Latin Night still blocked. When a member has a guest pass, blocked classes now say "Guest passes can’t be used for this class." instead of silently hiding the button.
+- Tests: new tests/guest-pass-classes.test.mjs runs book-guest against a synthetic Mindbody/Supabase (Test mode, nobody charged): Yalla Move books the guest, Intensified gets 403 before any booking or pass reservation. With the old rule those tests fail (reproduces the bug). npm test 291/291 pass, npm run build passes. Not tested live: needs a real unlimited member's guest pass.
+- App: if the app hides guest booking for these classes, it needs the same change.
 
 ## One class per day, except Cave Stretch — 2026-12-07 (PR open, not merged)
 - Owner: Claude, branch claude/project-thread-ewdoxr, based on main 235fca3. Rami must approve before merge.
