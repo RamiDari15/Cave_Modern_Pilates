@@ -3917,6 +3917,9 @@ if (!clientInfo?.hasUsablePricingOption) {
   err.bookingCode = "NO_VALID_SERVICE";
   throw err;
 }
+// Mindbody moves waitlisted clients into class later without asking for
+// payment, so the credit must already cover the class date now.
+resolveClassPayment(clientInfo, String(liveClass.StartDateTime || "").slice(0, 10), null, studioToday());
 
 
 }
@@ -6812,6 +6815,7 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
         service.name ||
         "Class credit",
       remaining: normalizeRemaining(service),
+      activeDate: String(service.ActiveDate || service.StartDate || service.activeDate || "").slice(0, 10),
       status:
         service.MembershipStatus ||
         service.Status ||
@@ -6869,7 +6873,72 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
   };
 }
 
-export const AUTOPAY_UNPAID_BOOKING_DAYS = 7;
+
+const isoDay = (value) => {
+  const day = String(value || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : "";
+};
+
+// True when a class credit can pay for a class on classDate: started on or
+// before that day and not expired before it (the expiration day itself counts).
+// Mindbody can accept a ClientServiceId whose pass ends before the class, so the
+// date check must happen here, against the class date, not today.
+export function serviceCoversClassDate(service, classDate) {
+  if (!service || /guest\s*pass/i.test(String(service.name || ""))) return false;
+  const day = isoDay(classDate);
+  if (!day) return false;
+  const active = isoDay(service.activeDate);
+  const expires = isoDay(service.expirationDate);
+  return (!active || active <= day) && (!expires || expires >= day);
+}
+
+function formatPassEndDate(day) {
+  const value = new Date(`${day}T12:00:00Z`);
+  return Number.isFinite(value.getTime())
+    ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(value)
+    : day;
+}
+
+// Decides how a non-free class is paid for, from the client's live Mindbody
+// entitlements and the class date. Returns { clientServiceId, unpaidAutopay }
+// or throws 402 NO_VALID_SERVICE when nothing the client owns covers that day.
+export function resolveClassPayment(clientInfo, classDate, requestedServiceId, today) {
+  const day = isoDay(classDate);
+  const services = (clientInfo?.activeServices || []).filter((service) =>
+    !/guest\s*pass/i.test(String(service?.name || "")));
+  const covering = services.filter((service) => serviceCoversClassDate(service, day));
+  const requested = requestedServiceId == null || requestedServiceId === ""
+    ? null
+    : covering.find((service) => String(service.id) === String(requestedServiceId));
+  const chosen = requested || covering[0] || null;
+  if (chosen) return { clientServiceId: chosen.id ?? null, unpaidAutopay: false };
+
+  if (day && autopayUnpaidBookingAllowed(clientInfo, day, today)) {
+    return { clientServiceId: null, unpaidAutopay: true };
+  }
+
+  // A member with an active contract but no credit listed at all: leave the
+  // choice to Mindbody with payment required (it refuses if nothing is valid).
+  if (!services.length && (clientInfo?.activeMemberships || []).some((membership) => {
+    const ends = isoDay(membership?.expirationDate);
+    return !ends || !day || ends >= day;
+  })) {
+    return { clientServiceId: null, unpaidAutopay: false };
+  }
+
+  const lastEnd = services.map((service) => isoDay(service.expirationDate)).filter(Boolean).sort().pop();
+  const hasAutopay = (clientInfo?.activeMemberships || []).some((membership) => {
+    const ends = isoDay(membership?.expirationDate);
+    return /^active$/i.test(String(membership?.autopayStatus || "").trim()) && (!ends || !day || ends >= day);
+  });
+  const err = httpError(402, lastEnd && day && lastEnd < day
+    ? hasAutopay
+      ? `Your current pass ends on ${formatPassEndDate(lastEnd)}, before this class. You can book it once your membership renews.`
+      : `Your class credits end on ${formatPassEndDate(lastEnd)}, before this class. Renew or pick up a new pack on the Pricing page to book it.`
+    : "You need an active class pack or membership that covers this class date. Visit the Pricing page to get started.");
+  err.bookingCode = "NO_VALID_SERVICE";
+  throw err;
+}
 
 function studioToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -6882,15 +6951,19 @@ function addDaysToDate(date, days) {
 }
 
 // True only for a client with an active autopay contract whose next autopay
-// runs on or before the class date (so the next pass will exist by then),
-// for a class no more than AUTOPAY_UNPAID_BOOKING_DAYS days from today.
+// runs on or before the class date (so the next pass will exist by then) and
+// whose contract does not end before the class. Ongoing members can book any
+// future date the schedule has released (Rami, 2026-12-18); passes and packs
+// that end cannot.
 export function autopayUnpaidBookingAllowed(clientInfo, classDate, today) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(classDate || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(today || ""))) return false;
-  if (classDate < today || classDate > addDaysToDate(today, AUTOPAY_UNPAID_BOOKING_DAYS)) return false;
-  return (clientInfo?.activeMemberships || []).some((membership) =>
-    /^active$/i.test(String(membership?.autopayStatus || "").trim()) &&
-    (membership.upcomingAutopayDates || []).some((date) => date >= today && date <= classDate)
-  );
+  if (classDate <= today) return false;
+  return (clientInfo?.activeMemberships || []).some((membership) => {
+    const contractEnds = String(membership?.expirationDate || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(contractEnds) && contractEnds < classDate) return false;
+    return /^active$/i.test(String(membership?.autopayStatus || "").trim()) &&
+      (membership.upcomingAutopayDates || []).some((date) => date >= today && date <= classDate);
+  });
 }
 
 async function assertScheduleRelease(classItem, clientId, session) {
@@ -7092,57 +7165,15 @@ if (!classItem) {
       throw err;
     }
 
-    if (!resolvedServiceId) {
-      resolvedServiceId = clientInfo.defaultClientServiceId;
-    }
-
-    // A monthly contract can create a new client service at the next billing
-    // cycle. Do not force the current cycle's expiring service onto a future
-    // class; when the active contract covers that date, Mindbody should select
-    // the appropriate contract-backed service itself.
-    const classStartsAt = new Date(
-      classItem.StartDateTime || classHint?.startDateTime || ""
-    ).getTime();
-
-    if (resolvedServiceId && Number.isFinite(classStartsAt)) {
-      const selectedService = clientInfo.activeServices?.find(
-        (service) => String(service.id) === String(resolvedServiceId)
-      );
-      const serviceExpiresAt = selectedService?.expirationDate
-        ? new Date(`${String(selectedService.expirationDate).slice(0, 10)}T23:59:59`).getTime()
-        : 0;
-      const contractCoversClass = clientInfo.activeMemberships?.some((membership) => {
-        if (!membership.expirationDate) return true;
-        const contractExpiresAt = new Date(
-          `${String(membership.expirationDate).slice(0, 10)}T23:59:59`
-        ).getTime();
-        return Number.isFinite(contractExpiresAt) && contractExpiresAt >= classStartsAt;
-      });
-
-      if (serviceExpiresAt && serviceExpiresAt < classStartsAt && contractCoversClass) {
-        resolvedServiceId = null;
-      }
-    }
-
-    if (Number.isFinite(classStartsAt)) {
-      // Members on an active autopay can reserve a class up to a week ahead
-      // when it falls after their current pass but on or after their next
-      // autopay date. Mindbody books it unpaid (no charge now) and marks it
-      // paid when the autopay creates the next pass. Requires Mindbody's
-      // "Client Unpaid Scheduling Restrictions" to allow autopay clients.
-      const coveringService = resolvedServiceId
-        ? clientInfo.activeServices?.find((service) => String(service.id) === String(resolvedServiceId))
-        : null;
-      const coveringExpiresAt = coveringService?.expirationDate
-        ? new Date(`${String(coveringService.expirationDate).slice(0, 10)}T23:59:59`).getTime()
-        : 0;
-      const currentPassCoversClass = Boolean(resolvedServiceId) && (!coveringExpiresAt || coveringExpiresAt >= classStartsAt);
-      const classDateOnly = String(classItem.StartDateTime || classHint?.startDateTime || "").slice(0, 10);
-      if (!currentPassCoversClass && autopayUnpaidBookingAllowed(clientInfo, classDateOnly, studioToday())) {
-        resolvedServiceId = null;
-        unpaidAutopayBooking = true;
-      }
-    }
+    const classDateOnly = String(classItem.StartDateTime || classHint?.startDateTime || "").slice(0, 10);
+    const payment = resolveClassPayment(clientInfo, classDateOnly, clientServiceId, studioToday());
+    resolvedServiceId = payment.clientServiceId;
+    // Members on an active autopay whose contract runs past the class can
+    // reserve a class after their current pass, on or after their next
+    // autopay date. Mindbody books it unpaid (no charge now) and marks it
+    // paid when the autopay creates the next pass. Requires Mindbody's
+    // "Client Unpaid Scheduling Restrictions" to allow autopay clients.
+    unpaidAutopayBooking = payment.unpaidAutopay;
   } catch (serviceErr) {
     if (serviceErr.bookingCode === "NO_VALID_SERVICE") throw serviceErr;
     console.warn("[book-class] Could not verify client services; booking blocked:", serviceErr.message);
