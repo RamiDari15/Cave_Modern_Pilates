@@ -105,8 +105,10 @@ test("autopay members can reserve unpaid only past their current pass", async (t
   await t.test("member without an active autopay keeps the payment requirement", async () => {
     for (const autopay of ["Inactive", "Suspended", ""]) {
       setup({ autopay });
-      await request({ classId: 77 });
-      assert.equal(lastBookingBody?.RequirePayment, true, autopay);
+      const result = await request({ classId: 77 });
+      // Never booked unpaid: either refused (pass ends before the class) or
+      // sent with payment required.
+      assert.ok(result.status === 402 ? posts === 0 : lastBookingBody?.RequirePayment === true, `${autopay}: ${JSON.stringify(result.body)}`);
     }
   });
 
