@@ -73,7 +73,16 @@ async function request(body, path = "/api/mindbody/book-class", method = "POST")
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const plus = (days) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 
-function setup({ classDate = plus(10), list = [] } = {}) {
+// Latest class date the schedule has released (members from the 18th, everyone
+// from the 20th, for next month), so tests never hit SCHEDULE_NOT_RELEASED.
+const lastReleased = (member) => {
+  const [y, m, d] = today.split("-").map(Number);
+  const months = d >= (member ? 18 : 20) ? 2 : 1;
+  return new Date(Date.UTC(y, m - 1 + months, 0)).toISOString().slice(0, 10);
+};
+const releasedPlus = (days, member) => { const want = plus(days), last = lastReleased(member); return want < last ? want : last; };
+
+function setup({ classDate = releasedPlus(10, false), list = [] } = {}) {
   lastBookingBody = null; visits = []; posts = 0; readFailure = false; uncertain = false; capacity = 10;
   classStart = `${classDate}T10:00:00`;
   services = list; contracts = []; completeMemberships = [];
@@ -84,7 +93,7 @@ test("credits must cover the class date, not just today", async (t) => {
   t.after(() => { globalThis.fetch = originalFetch; fs.existsSync = originalExistsSync; fs.readFileSync = originalReadFileSync; syncBuiltinESMExports(); });
 
   await t.test("pack that ends before the class is refused with no booking sent", async () => {
-    setup({ classDate: plus(10), list: [pack(10, plus(3))] });
+    setup({ classDate: releasedPlus(10, false), list: [pack(10, plus(3))] });
     const result = await request({ classId: 77, clientServiceId: 10 });
     assert.equal(result.status, 402, JSON.stringify(result.body));
     assert.equal(posts, 0);
@@ -107,21 +116,21 @@ test("credits must cover the class date, not just today", async (t) => {
   });
 
   await t.test("browser-picked pack that ends first is swapped for one that covers the class", async () => {
-    setup({ classDate: plus(10), list: [pack(10, plus(3)), pack(11, plus(40))] });
+    setup({ classDate: releasedPlus(10, false), list: [pack(10, plus(3)), pack(11, plus(40))] });
     const result = await request({ classId: 77, clientServiceId: 10 });
     assert.equal(result.status, 200, JSON.stringify(result.body));
     assert.equal(lastBookingBody.ClientServiceId, 11);
   });
 
   await t.test("a monthly guest pass never pays for the member's own class", async () => {
-    setup({ classDate: plus(10), list: [pack(10, plus(3)), pack(12, plus(40), { Name: "Monthly Guest Pass" })] });
+    setup({ classDate: releasedPlus(10, false), list: [pack(10, plus(3)), pack(12, plus(40), { Name: "Monthly Guest Pass" })] });
     const result = await request({ classId: 77, clientServiceId: 12 });
     assert.equal(result.status, 402, JSON.stringify(result.body));
     assert.equal(posts, 0);
   });
 
   await t.test("waitlist for a class after the pack ends is refused", async () => {
-    setup({ classDate: plus(10), list: [pack(10, plus(3))] });
+    setup({ classDate: releasedPlus(10, false), list: [pack(10, plus(3))] });
     const result = await request({ classId: 77 }, "/api/mindbody/join-waitlist");
     assert.equal(result.status, 402, JSON.stringify(result.body));
     assert.equal(posts, 0);
@@ -149,5 +158,7 @@ test("resolveClassPayment and serviceCoversClassDate rules", () => {
     (err) => err.status === 402 || err.statusCode === 402 || /before this class/.test(err.message));
   const autopay = { activeServices: [svc(1, "2026-11-05", "2026-12-18")], activeMemberships: [{ autopayStatus: "Active", upcomingAutopayDates: ["2026-12-19"] }] };
   assert.deepEqual(resolveClassPayment(autopay, "2026-12-20", 1, "2026-12-18"), { clientServiceId: null, unpaidAutopay: true });
-  assert.throws(() => resolveClassPayment(autopay, "2026-12-30", 1, "2026-12-18"), /membership renews/);
+  assert.deepEqual(resolveClassPayment(autopay, "2027-01-30", 1, "2026-12-18"), { clientServiceId: null, unpaidAutopay: true });
+  const ending = { activeServices: [svc(1, "2026-11-05", "2026-12-18")], activeMemberships: [{ autopayStatus: "Active", expirationDate: "2026-12-25", upcomingAutopayDates: ["2026-12-19"] }] };
+  assert.throws(() => resolveClassPayment(ending, "2026-12-30", 1, "2026-12-18"), /credits end on Dec 18, before this class/);
 });
