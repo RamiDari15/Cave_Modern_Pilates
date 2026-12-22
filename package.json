@@ -13,6 +13,7 @@
     "sync": "python3 scripts/sync_booking_api.py"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "lucide-react": "^0.468.0",
     "nodemailer": "10.2.1",
     "react": "^18.3.1",

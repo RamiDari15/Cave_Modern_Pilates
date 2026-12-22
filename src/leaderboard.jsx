@@ -348,8 +348,9 @@ function Confetti() {
   );
 }
 
-// ?practice=1 (any time) scores the last 30 days of real classes with the real
-// rules. ?preview=1 (before launch only) scores the last 14 days.
+// Before launch only: ?practice=1 scores the last 30 days of real classes with
+// the real rules, ?preview=1 the last 14 days. Once the challenge starts both
+// show the real board.
 function readBoardMode() {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -438,7 +439,7 @@ function ChallengeCards({ progress }) {
 export function ChallengePage() {
   const now = useNow(1000);
   const [mode] = useState(readBoardMode);
-  const phase = mode === "practice" ? "practice" : mode === "preview" && phaseAt(now) === "upcoming" ? "preview" : phaseAt(now);
+  const phase = mode === "practice" && phaseAt(now) === "upcoming" ? "practice" : mode === "preview" && phaseAt(now) === "upcoming" ? "preview" : phaseAt(now);
   const [board, setBoard] = useState(null);
   const [yourRank, setYourRank] = useState(null);
   const [countdownProgress, setCountdownProgress] = useState(null);

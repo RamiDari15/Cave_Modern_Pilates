@@ -3,6 +3,7 @@ import blackFridayImage from "../assets/black-friday-sale.png";
 import BlackFridayPage from "./BlackFridayPage.jsx";
 import { BlackFridayCategoryCallout, BlackFridayCompactBand, BlackFridayHomeBand } from "./BlackFridayPromo.jsx";
 import { isClassVisible } from "./scheduleVisibility.js";
+import { cancelConfirmCopy } from "./cancelConfirm.js";
 import { detectInAppBrowser, externalBrowserUrl, mindbodyPricingOptionUrl } from "./inAppBrowser.js";
 import newbieSquare from "../assets/category-newbie-square.png";
 import membershipSquare from "../assets/category-memberships-square.png";
@@ -21,7 +22,7 @@ import { Clock, UserRound, Bot, CalendarDays, ChevronLeft, ChevronRight, Gift, I
 import { FALLBACK_CACHE } from "./studioCache";
 import { NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
-import { getGuestPassPeriod, hasAvailableMonthlyGuestPass } from "./guestPass";
+import { getGuestPassPeriod, hasAvailableMonthlyGuestPass, isGuestPassRestrictedClass } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
 import { BLACK_FRIDAY_WINDOW, isBlackFridayOffer, isBlackFridaySaleActive, isBlackFridayVisible, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible, isOctoberBuyThreeGetOnePackage, withoutOctoberBuyThreeGetOnePackage } from "./promotionWindows";
 import {
@@ -42,6 +43,7 @@ import {
   trackConversionReceipt,
   trackPageView,
 } from "./tracking";
+import { startVercelAnalytics } from "./vercelAnalytics.js";
 import octoberOfferImage from "../assets/cave-october-buy3-get1.png";
 import homeHeroPoster from "../assets/cave-home-hero.jpeg";
 import homeHeroVideo from "../assets/cave-home-hero-video.mp4";
@@ -743,13 +745,11 @@ function useStudioCache(activePage) {
       }
 
       try {
-        const shouldRefreshSchedule = activePage === "schedule";
-        const primaryEndpoint = shouldRefreshSchedule ? "/api/studio-cache?fresh=schedule" : "/data/studio-cache.json";
-        let response = await fetch(primaryEndpoint, { cache: "no-store" });
-
-        if (!response.ok && shouldRefreshSchedule) {
-          response = await fetch("/data/studio-cache.json", { cache: "no-store" });
-        }
+        // The schedule page reads live classes from /api/mindbody/classes, so
+        // this snapshot is only its fallback. It used to fetch a second fresh
+        // 2-month class list from Mindbody (/api/studio-cache?fresh=schedule)
+        // on every schedule visit, doubling billed calls (Rami, 2026-12-08).
+        const response = await fetch("/data/studio-cache.json", { cache: "no-store" });
 
         if (!response.ok) {
           if (isMounted) setCacheLoading(false);
@@ -769,10 +769,7 @@ function useStudioCache(activePage) {
     }
 
     loadCache();
-    pollTimer = window.setInterval(
-      loadCache,
-      activePage === "schedule" ? 10 * 60 * 1000 : STUDIO_CACHE_POLL_MS
-    );
+    pollTimer = window.setInterval(loadCache, STUDIO_CACHE_POLL_MS);
 
     return () => {
       isMounted = false;
@@ -782,6 +779,8 @@ function useStudioCache(activePage) {
 
   return { cache, cacheLoading };
 }
+
+const SESSION_REFRESH_COOLDOWN_MS = 60 * 1000;
 
 function useClientSession() {
   const [clientSession, setClientSessionState] = useState(null);
@@ -798,7 +797,10 @@ function useClientSession() {
       apiRequest("/api/auth/session")
         .then((data) => {
           if (isMounted) {
-            setClientSessionState(data.session || null);
+            // Keep the same object when nothing changed, so pages that reload
+            // data on a session change (saved cards, etc.) don't refetch.
+            const next = data.session || null;
+            setClientSessionState((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
           }
         })
         .catch(() => {
@@ -812,13 +814,23 @@ function useClientSession() {
           }
         });
     };
-    const refreshOnFocus = () => loadSession(false);
+    // Returning to the tab fires both focus and visibilitychange, and each
+    // session read re-checks the profile with Mindbody, so returns share one
+    // read per minute.
+    let lastLoadedAt = 0;
+    const loadSoon = () => {
+      if (Date.now() - lastLoadedAt < SESSION_REFRESH_COOLDOWN_MS) return;
+      lastLoadedAt = Date.now();
+      loadSession(false);
+    };
+    const refreshOnFocus = () => loadSoon();
     const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") {
-        loadSession(false);
+        loadSoon();
       }
     };
 
+    lastLoadedAt = Date.now();
     loadSession(true);
     window.addEventListener("focus", refreshOnFocus);
     document.addEventListener("visibilitychange", refreshWhenVisible);
@@ -883,6 +895,7 @@ function App() {
 
   useEffect(() => {
     initTracking();
+    startVercelAnalytics();
     const onClick = (event) => {
       const link = event.target?.closest?.("a[href^='tel:']");
       if (link) trackContact("phone");
@@ -1178,8 +1191,8 @@ function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSess
   const pricingCategory = PRICING_CATEGORIES.find((category) => category.page === page);
 
   if (pricingCategory) {
-    if (isBlackFridaySaleActive() && ["newbie", "classPacks", "memberships"].includes(pricingCategory.key)) return <><BlackFridayCategoryCallout categoryKey={pricingCategory.key} /><PricingCategoryPage category={pricingCategory} store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} cart={cart} /></>;
-    return <PricingCategoryPage category={pricingCategory} store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} cart={cart} />;
+    if (isBlackFridaySaleActive() && ["newbie", "classPacks", "memberships"].includes(pricingCategory.key)) return <><BlackFridayCategoryCallout categoryKey={pricingCategory.key} /><PricingCategoryPage category={pricingCategory} store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} setClientSession={setClientSession} isSessionLoading={isSessionLoading} cart={cart} /></>;
+    return <PricingCategoryPage category={pricingCategory} store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} setClientSession={setClientSession} isSessionLoading={isSessionLoading} cart={cart} />;
   }
 
   if (page === "schedule") {
@@ -1655,7 +1668,7 @@ function PoliciesPage() {
           <p>If you choose promotional text updates, Cave records that choice with its studio-management provider. Message frequency varies, message and data rates may apply, and you may reply STOP to opt out or HELP for help. Promotional-text consent is not required to purchase a class, package, or membership.</p>
           <p>Mobile information and text-message consent are not shared with third parties or affiliates for marketing or promotional purposes. Text-message originator opt-in data and consent are excluded from all other data sharing.</p>
           <p>Cave does not sell personal information. Information is shared only with service providers needed for studio operations, payment processing, scheduling, customer support, and communications, with the advertising and analytics providers described below, or when required by law.</p>
-          <p><strong>Advertising and analytics.</strong> The website uses cookies and tags from Meta (the Meta Pixel and Conversions API) and Google (Google Analytics and Google Ads) to understand how visitors use the site, measure whether ads lead to sign-ups and purchases, and show Cave ads to people who may be interested. These tools may receive the pages you visit, your browser and device information, your IP address, and, when you make a purchase, the purchase amount and a hashed (scrambled) version of your email address and studio customer ID. Text-message consent and phone numbers collected for texts are never shared with these tools. You can limit ad tracking in your browser's cookie settings, in Meta's Ad Preferences, and in Google's My Ad Center.</p>
+          <p><strong>Advertising and analytics.</strong> The website uses cookies and tags from Meta (the Meta Pixel and Conversions API) and Google (Google Analytics and Google Ads) to understand how visitors use the site, measure whether ads lead to sign-ups and purchases, and show Cave ads to people who may be interested. These tools may receive the pages you visit, your browser and device information, your IP address, and, when you make a purchase, the purchase amount and a hashed (scrambled) version of your email address and studio customer ID. Text-message consent and phone numbers collected for texts are never shared with these tools. The site also uses Vercel Web Analytics, which sets no cookies and counts page visits, the referring site, and general device, browser, and country information without identifying you. You can limit ad tracking in your browser's cookie settings, in Meta's Ad Preferences, and in Google's My Ad Center.</p>
         </div>
         <div className="policy-copy" id="account-deletion">
           <h2>Cave app account deletion</h2>
@@ -1668,6 +1681,23 @@ function PoliciesPage() {
   );
 }
 
+const PRICING_CATALOG_REUSE_MS = 10 * 60 * 1000;
+let pricingCatalogRequest = null;
+let pricingCatalogRequestedAt = 0;
+
+function loadPricingCatalog(force = false) {
+  if (!force && pricingCatalogRequest && Date.now() - pricingCatalogRequestedAt < PRICING_CATALOG_REUSE_MS) {
+    return pricingCatalogRequest;
+  }
+  pricingCatalogRequestedAt = Date.now();
+  pricingCatalogRequest = apiRequest("/api/pricing/catalog").catch((error) => {
+    // A failed read is not reused.
+    pricingCatalogRequest = null;
+    throw error;
+  });
+  return pricingCatalogRequest;
+}
+
 function usePricingCatalog(store, memberships) {
   const [catalog, setCatalog] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1675,7 +1705,7 @@ function usePricingCatalog(store, memberships) {
   useEffect(() => {
     let mounted = true;
 
-    const refresh = () => apiRequest("/api/pricing/catalog")
+    const refresh = (force = false) => loadPricingCatalog(force === true)
       .then((data) => {
         if (mounted && data?.ok) {
           setCatalog(data.catalog || {});
@@ -1688,14 +1718,17 @@ function usePricingCatalog(store, memberships) {
         }
       });
 
+    // Prices rarely change: one shared request per 10 minutes for the whole
+    // page (every catalog miss costs billed Mindbody calls). Returning to the
+    // tab refreshes only once that copy is older than 10 minutes, and a sale
+    // boundary still forces a fresh read.
     refresh();
-    const boundaryTimers = Object.values(BLACK_FRIDAY_WINDOW).map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(refresh, delay + 50) : null; });
-    const timer = window.setInterval(refresh, 60000);
-    window.addEventListener("focus", refresh);
+    const boundaryTimers = Object.values(BLACK_FRIDAY_WINDOW).map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refresh(true), delay + 50) : null; });
+    const onFocus = () => refresh();
+    window.addEventListener("focus", onFocus);
     return () => {
-      window.clearInterval(timer);
       boundaryTimers.forEach(clearTimeout);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", onFocus);
       mounted = false;
     };
   }, []);
@@ -2396,7 +2429,7 @@ function NewClientCheckout({ item, returnTo, onClose, onCreated }) {
   const [status, setStatus] = useState({ type: "", message: "", loginUrl: "" });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const signInHref = authStartHref(returnTo);
-  const isIntro = String(item.id) === "100066";
+  const isIntro = String(item.id) === "100066" || isTwoWeekUnlimitedIntro(item);
   const set = (field) => (event) => {
     const value = event.target.type === "checkbox" ? event.target.checked : event.target.value;
     setForm((current) => ({ ...current, [field]: value }));
@@ -2469,15 +2502,38 @@ function NewClientCheckout({ item, returnTo, onClose, onCreated }) {
           <button className="book-class" type="submit" disabled={isSubmitting}>{isSubmitting ? "Creating account…" : "Continue to payment"}</button>
           <p className="payment-safe-note">Next you’ll add a card. It’s saved securely to your studio account in Mindbody, and Cave never stores card numbers.</p>
         </form>
-        {isIntro ? <a className="new-client-fallback" href={mindbodyPricingOptionUrl(item.id)} target="_blank" rel="noreferrer">Having trouble? Buy the $59 intro on Mindbody instead</a> : null}
+        {isIntro ? <a className="new-client-fallback" href={mindbodyPricingOptionUrl(item.id)} target="_blank" rel="noreferrer">Having trouble? Buy the {compactPrice(item.price)} intro on Mindbody instead</a> : null}
       </div>
     </div>,
     document.body
   );
 }
 
-function PricingCategoryPage({ category, store, memberships, clientSession, cart }) {
+function PricingCategoryPage({ category, store, memberships, clientSession, setClientSession, isSessionLoading, cart }) {
   const groups = usePricingCatalog(store, memberships);
+  // New clients on the new-client pages (where intro ads land) buy without a
+  // Mindbody login: name, email, phone and waiver, then the card + pay step.
+  const newClientCheckout = category.key === "newbie" && typeof setClientSession === "function";
+  const signedOut = !isSessionLoading && !clientSession?.signedIn;
+  const [checkoutItem, setCheckoutItem] = useState(null);
+  const [pendingBuy, setPendingBuy] = useState(() => newClientCheckout ? new URLSearchParams(window.location.search).get("buy") || "" : "");
+  const clearPendingBuy = () => {
+    setPendingBuy("");
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("buy")) {
+      url.searchParams.delete("buy");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  };
+  const buyReturnTo = (item) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("buy", offerKey(item));
+    return `${url.pathname}${url.search}`;
+  };
+  const startNewClientCheckout = (item) => {
+    trackInitiateCheckout([{ name: item.name, price: item.price, quantity: 1 }]);
+    setCheckoutItem(item);
+  };
   const categoryItems = groups[category.key] || [];
   const introViewRequested = category.key === "newbie" && new URLSearchParams(window.location.search).get("offer") === "intro";
   const featuredIntro = categoryItems.find(item => isTwoWeekUnlimitedIntro(item) && item.sellOnline !== false);
@@ -2492,7 +2548,9 @@ function PricingCategoryPage({ category, store, memberships, clientSession, cart
     category.key === "newbie" ? Number(b.id === introPack?.id) - Number(a.id === introPack?.id) : 0
   );
   const claimIntro = () => {
-    if (!introPack || !cart) return;
+    if (!introPack) return;
+    if (newClientCheckout && signedOut) return startNewClientCheckout(introPack);
+    if (!cart) return;
     if (cart.items.some((item) => item.id === introPack.id)) cart.open();
     else cart.addItem(introPack);
   };
@@ -2533,11 +2591,12 @@ function PricingCategoryPage({ category, store, memberships, clientSession, cart
             <p>Unlimited reformer classes for {compactPrice(featuredIntro.price)}. New clients only.</p>
             <p>No reformer experience needed. We’ll help you get set up and guide you through every move.</p>
             <div className="intro-offer-actions">
-              <button className="pill-button black" type="button" onClick={claimIntro} disabled={!cart}>Get my 14 days · {compactPrice(featuredIntro.price)}</button>
+              <button className="pill-button black" type="button" onClick={() => newClientCheckout && signedOut ? startNewClientCheckout(featuredIntro) : claimIntro()} disabled={!cart && !(newClientCheckout && signedOut)}>Get my 14 days · {compactPrice(featuredIntro.price)}</button>
               <a href={ROUTES.newbie}>See all new-client offers <span aria-hidden="true">↗</span></a>
             </div>
+            {newClientCheckout && signedOut ? <p className="bf-new-client-note"><strong>New to Cave?</strong> Continue with your name, email and phone. No Mindbody account or app needed.</p> : null}
           </div>
-        ) : category.key === "newbie" && items.length === 1 && introPack ? <NewbieIntroLead onClaim={claimIntro} available={Boolean(cart)} /> : null}
+        ) : category.key === "newbie" && items.length === 1 && introPack ? <NewbieIntroLead onClaim={claimIntro} available={Boolean(cart) || (newClientCheckout && signedOut)} /> : null}
       </section>
 
       <section className="pricing-store pricing-store-page section" id="purchase-options" aria-label={`${category.title} purchase options`}>
@@ -2557,6 +2616,9 @@ function PricingCategoryPage({ category, store, memberships, clientSession, cart
                 onCardAdded={refreshCards}
                 onAddToCart={cart && item.kind === "service" ? () => cart.addItem(item) : undefined}
                 onPurchaseSuccess={refreshCards}
+                onSignedOutBuy={newClientCheckout ? setCheckoutItem : undefined}
+                autoOpen={Boolean(pendingBuy) && pendingBuy === offerKey(item)}
+                onAutoOpened={clearPendingBuy}
               />
             ))}
           </div>
@@ -2567,9 +2629,13 @@ function PricingCategoryPage({ category, store, memberships, clientSession, cart
 
       </div>
 
+      {checkoutItem ? <NewClientCheckout item={checkoutItem} returnTo={buyReturnTo(checkoutItem)}
+        onClose={() => setCheckoutItem(null)}
+        onCreated={(session) => { setPendingBuy(offerKey(checkoutItem)); setCheckoutItem(null); setClientSession(session); }} /> : null}
+
       {category.key === "newbie" ? <>
         <NewbieWhatToExpect />
-        {!isIntroOffer && items.length === 1 && introPack && cart && !cart.isOpen ? <button className="pill-button black newbie-sticky-cta" onClick={claimIntro}>Claim my intro · {compactPrice(introPack.price)}</button> : null}
+        {!isIntroOffer && items.length === 1 && introPack && ((cart && !cart.isOpen) || (newClientCheckout && signedOut)) && !checkoutItem ? <button className="pill-button black newbie-sticky-cta" onClick={claimIntro}>Claim my intro · {compactPrice(introPack.price)}</button> : null}
       </> : null}
 
       {cart && totalQty > 0 ? (
@@ -5347,7 +5413,9 @@ function MembershipGrid({ memberships }) {
 
 function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
   const now = useScheduleClock();
-  const cachedRows = schedule.length ? schedule : FALLBACK_CACHE.schedule;
+  // Only when live classes can't load: a fresh snapshot from the server.
+  const [fallbackSchedule, setFallbackSchedule] = useState(null);
+  const cachedRows = fallbackSchedule?.length ? fallbackSchedule : schedule.length ? schedule : FALLBACK_CACHE.schedule;
   const [liveClasses, setLiveClasses] = useState(null);
   const [liveLoading, setLiveLoading] = useState(true);
   const [clientSchedule, setClientSchedule] = useState(new Map()); // classId → {visitId, status}
@@ -5370,6 +5438,15 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
   const bookingGuard = React.useRef(createBookingGuard());
   const [reservationPending, setReservationPending] = useState(false);
   const [guestBookingClass, setGuestBookingClass] = useState(null);
+  const [cancelConfirm, setCancelConfirm] = useState(null);
+  // Escape closes the cancel confirmation.
+  useEffect(() => {
+    if (!cancelConfirm) return undefined;
+    const onKeyDown = (event) => { if (event.key === "Escape") setCancelConfirm(null); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [cancelConfirm]);
+
   const [guestForm, setGuestForm] = useState({ firstName: "", lastName: "", email: "", mobilePhone: "" });
   const autoBookTriggered = React.useRef(false);
   const visibleDayCount = useScheduleDayCount();
@@ -5386,9 +5463,18 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
       .then((data) => {
         if (!cancelled && data?.ok && Array.isArray(data.data?.classes)) {
           setLiveClasses(data.data.classes.map(normalizeLiveClassForDisplay));
+          return true;
         }
+        return false;
       })
-      .catch(() => {})
+      .catch(() => false)
+      .then(async (loaded) => {
+        if (loaded || cancelled) return;
+        const fresh = await fetch("/api/studio-cache?fresh=schedule", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const rows = normalizeStudioCache(fresh || {}).schedule;
+        if (!cancelled && rows.length) setFallbackSchedule(rows);
+      })
       .finally(() => { if (!cancelled) setLiveLoading(false); });
     return () => { cancelled = true; };
   }, []);
@@ -5821,6 +5907,19 @@ if (
   }
 };
 
+  const closeCancelConfirm = () => setCancelConfirm(null);
+
+  const confirmCancellation = () => {
+    const pending = cancelConfirm;
+    setCancelConfirm(null);
+    if (!pending) return;
+    if (pending.kind === "unbook") unbookClass(pending.classItem);
+    else if (pending.kind === "guest") unbookGuest(pending.classItem);
+    else if (pending.kind === "waitlist") removeFromWaitlist(pending.classItem);
+  };
+
+  const cancelCopy = cancelConfirm ? cancelConfirmCopy(cancelConfirm.kind, cancelConfirm.classItem) : null;
+
   const isLiveDataLoading = liveLoading && !liveClasses;
   const hasNoCredits = clientSession?.signedIn && eligibility !== null && !eligibility.hasUsablePricingOption;
   const guestPassBooking = eligibility?.monthlyGuestPass?.booking || null;
@@ -6013,11 +6112,10 @@ if (isDataLoading) {
           let actionButton;
           const isBusy = isThisLoading || reservationPending;
           const effectiveBooked = isBooked || isThisBookingSuccess;
-          const isGuestPassRestrictedClass =
-            /yalla\s*move|cave\s*intensified|latin\s*night/i.test(String(classItem.className || ""));
+          const isGuestRestricted = isGuestPassRestrictedClass(classItem.className);
           const canBookGuest =
             hasAvailableGuestPass &&
-            !isGuestPassRestrictedClass &&
+            !isGuestRestricted &&
             liveStatus !== "Canceled" &&
             !shouldWaitlist;
           if (liveStatus === "Canceled") {
@@ -6033,7 +6131,7 @@ if (isDataLoading) {
       type="button"
       disabled={isBusy}
       aria-busy={isBusy && isThisUnbook}
-      onClick={() => unbookClass(classItem)}
+      onClick={() => setCancelConfirm({ kind: "unbook", classItem })}
     >
       {isThisLoading && isThisUnbook ? "Cancelling…" : "Unbook"}
     </button>
@@ -6045,7 +6143,7 @@ if (isDataLoading) {
       type="button"
       disabled={isBusy}
       aria-busy={isBusy && bookingState.operation === "remove-waitlist"}
-      onClick={() => removeFromWaitlist(classItem)}
+      onClick={() => setCancelConfirm({ kind: "waitlist", classItem })}
     >
       Remove Waitlist
     </button>
@@ -6144,7 +6242,7 @@ if (isDataLoading) {
                     type="button"
                     disabled={isBusy}
                     aria-busy={isBusy && bookingState.operation === "unbook-guest"}
-                    onClick={() => unbookGuest(classItem)}
+                    onClick={() => setCancelConfirm({ kind: "guest", classItem })}
                   >
                     Unbook Guest
                   </button>
@@ -6157,6 +6255,8 @@ if (isDataLoading) {
                   >
                     Book Guest
                   </button>
+                ) : hasAvailableGuestPass && isGuestRestricted && liveStatus !== "Canceled" ? (
+                  <p className="row-status guest-pass-note">Guest passes can’t be used for this class.</p>
                 ) : null}
                 {Number(bookingState.classId) === Number(classItem.id) && bookingState.type !== "loading" && bookingState.message ? (
                   <p className={`row-status ${bookingState.type}`} role={bookingState.type === "error" ? "alert" : "status"}>{bookingState.message}</p>
@@ -6166,6 +6266,34 @@ if (isDataLoading) {
           );
         })}
       </div>
+      {cancelConfirm && cancelCopy ? (
+        <div className="guest-modal-overlay cancel-confirm-overlay" role="alertdialog" aria-modal="true" aria-labelledby="cancel-confirm-title" aria-describedby="cancel-confirm-question">
+          <button className="guest-modal-backdrop" type="button" onClick={closeCancelConfirm} aria-label="Close confirmation" tabIndex={-1} />
+          <div className="guest-modal cancel-confirm-modal">
+            <div className="guest-modal-header">
+              <div>
+                <p className="guest-modal-eyebrow">{cancelCopy.eyebrow}</p>
+                <h3 id="cancel-confirm-title">{cancelCopy.title}</h3>
+              </div>
+              <button className="cart-close" type="button" onClick={closeCancelConfirm} aria-label="Close">
+                <X size={20} strokeWidth={1.7} />
+              </button>
+            </div>
+            <p className="cancel-confirm-question" id="cancel-confirm-question">{cancelCopy.question}</p>
+            <p className={`cancel-confirm-note${cancelCopy.late ? " cancel-confirm-late" : ""}`} role={cancelCopy.late ? "alert" : undefined}>
+              {cancelCopy.note}{cancelConfirm.kind === "unbook" ? <> <a href={ROUTES.policies}>Studio policies</a></> : null}
+            </p>
+            <div className="cancel-confirm-actions">
+              <button className="pill-button black cancel-confirm-keep" type="button" onClick={closeCancelConfirm} autoFocus>
+                {cancelCopy.keepLabel}
+              </button>
+              <button className="pill-button cancel-confirm-go" type="button" onClick={confirmCancellation} disabled={reservationPending}>
+                {cancelCopy.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {guestBookingClass ? (
         <div className="guest-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="guest-modal-title">
           <button className="guest-modal-backdrop" type="button" onClick={closeGuestBooking} aria-label="Close guest booking" />

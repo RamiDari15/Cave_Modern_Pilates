@@ -5,13 +5,13 @@ import { studioProfileAccess } from "./studioProfileAccess.mjs";
 import { deletionServices, deletionIdentity, requestReceipt, submitDeletionRequest, sessionPredatesErasure } from "./deletionRequests.mjs";
 import { deletionHandoff } from "./accountDeletion.mjs";
 import { createBookingSingleFlight } from "./bookingGuard.mjs";
-import { isActiveClassBooking, isCancelledVisit } from "../src/bookingGuard.js";
+import { findSameDayConflict, isActiveClassBooking, isCancelledVisit, isStretchClassName, sameDayConflictMessage, visitClassName } from "../src/bookingGuard.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { NO_SHOW_POLICY_PARAGRAPHS } from "../src/studioPolicies.js";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "../src/phone.js";
-import { getGuestPassPeriod } from "../src/guestPass.js";
+import { getGuestPassPeriod, isGuestPassRestrictedClass } from "../src/guestPass.js";
 import { isBlackFridaySaleActive, isBlackFridayServiceReady, isBlackFridayOffer, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible } from "../src/promotionWindows.js";
 import { cartPurchaseEvents, buildMetaEvent, recordConversion } from "./adConversions.mjs";
 import { supportedMembershipQuote, membershipQuoteMatches, normalizeMindbodyContract } from "./contract-catalog.mjs";
@@ -70,11 +70,32 @@ const liveClassesCache = {
   TTL_MS: 2 * 60 * 1000
 };
 
+// Each catalog rebuild costs 2-3 Mindbody calls (billed past 1,000 a day).
+// Rami asked (2026-12-08) for the public price list to refresh once a night:
+// live prices are kept until the next midnight studio time, on the server and
+// on Vercel's CDN. A fallback built without Mindbody is kept 1 minute so it
+// recovers quickly. Checkout and cart quotes still price from Mindbody live.
 const pricingCatalogCache = {
   data: null,
   expiresAt: 0,
-  TTL_MS: 60 * 1000
+  FALLBACK_TTL_MS: 60 * 1000
 };
+
+// Milliseconds from now until the next 00:00 in the studio's time zone.
+export function msUntilStudioMidnight(nowMs = Date.now()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(nowMs))
+      .map((part) => [part.type, Number(part.value)])
+  );
+  const elapsedMs = ((parts.hour * 60 + parts.minute) * 60 + parts.second) * 1000 + (nowMs % 1000);
+  return Math.max(1000, 24 * 60 * 60 * 1000 - elapsedMs);
+}
+
+function pricingCatalogCacheControl(nowMs = Date.now()) {
+  const seconds = Math.max(1, Math.floor(msUntilStudioMidnight(nowMs) / 1000));
+  return `public, max-age=0, s-maxage=${seconds}, stale-if-error=3600`;
+}
 
 const CLASS_PACK_PROMOTIONS = Object.freeze({
   BACKTOSCHOOL15: 15,
@@ -1247,7 +1268,7 @@ return true;
           throw httpError(409, "This class is no longer available.");
         }
 
-        if (/yalla\s*move|cave\s*intensified|latin\s*night/i.test(className)) {
+        if (isGuestPassRestrictedClass(className)) {
           throw httpError(403, "Guest passes cannot be used for this specialty class.");
         }
 
@@ -1274,6 +1295,14 @@ return true;
 
         if (!guestProfile?.clientId) {
           throw httpError(502, "The guest profile could not be created in Mindbody.");
+        }
+
+        // A guest spot booked under the member's own email would book the
+        // member into the same class twice.
+        if (String(guestProfile.clientId) === String(memberClientId)) {
+          const error = httpError(409, "That email belongs to your own account. Enter your guest’s own email to book them.");
+          error.bookingCode = "GUEST_IS_MEMBER";
+          throw error;
         }
 
         if (hasUnlimitedMembership) {
@@ -2947,7 +2976,7 @@ const clientPayload = compactObject({
     if (path === "/api/pricing/catalog" && request.method === "GET") {
 
       if (pricingCatalogCache.data && pricingCatalogCache.expiresAt > Date.now()) {
-  sendJson(response, 200, { ...pricingCatalogCache.data, catalog: { ...pricingCatalogCache.data.catalog, blackFriday: isBlackFridaySaleActive() ? pricingCatalogCache.data.catalog.blackFriday || [] : [] }, membershipCheckoutEnabled: process.env.MINDBODY_CONTRACT_PRICES_VERIFIED === "true" });
+  sendPublicJson(response, 200, pricingCatalogCache.data.source === "live" ? pricingCatalogCacheControl() : "no-store", { ...pricingCatalogCache.data, catalog: { ...pricingCatalogCache.data.catalog, blackFriday: isBlackFridaySaleActive() ? pricingCatalogCache.data.catalog.blackFriday || [] : [] }, membershipCheckoutEnabled: process.env.MINDBODY_CONTRACT_PRICES_VERIFIED === "true" });
   return true;
 }
       const { locationId } = getBookingConfig();
@@ -3132,9 +3161,9 @@ const responseBody = {
 };
 
 pricingCatalogCache.data = responseBody;
-pricingCatalogCache.expiresAt = Date.now() + pricingCatalogCache.TTL_MS;
+pricingCatalogCache.expiresAt = Date.now() + (liveServices ? msUntilStudioMidnight() : pricingCatalogCache.FALLBACK_TTL_MS);
 
-sendJson(response, 200, { ...responseBody, catalog: { ...catalog, blackFriday: isBlackFridaySaleActive() ? catalog.blackFriday || [] : [] } });
+sendPublicJson(response, 200, liveServices ? pricingCatalogCacheControl() : "no-store", { ...responseBody, catalog: { ...catalog, blackFriday: isBlackFridaySaleActive() ? catalog.blackFriday || [] : [] } });
 return true;
     }
 
@@ -3868,6 +3897,14 @@ const liveClass = firstListByKey(classData, "Classes").find(item => Number(item.
 if (!liveClass) throw httpError(404, "This class could not be found. Please refresh the schedule.");
 await assertScheduleRelease(liveClass, clientId, session);
 if (liveClass.IsCanceled) throw httpError(409, "This class has been canceled.");
+if (!isStretchClassName(liveClassName(liveClass))) {
+  const waitlistDate = String(liveClass.StartDateTime || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(waitlistDate)) throw httpError(503, "We could not verify this class date. Please refresh the schedule.");
+  // Mindbody auto-adds from the waitlist, so a waitlist spot on a day the client
+  // already has a class would turn into a second class that day.
+  const dayVisits = await fetchClientVisitsForDate(clientId, waitlistDate, staffToken);
+  await assertNoSameDayConflict(dayVisits, liveClass, classId, waitlistDate, staffToken);
+}
 if (!isClassFree(liveClass)) {
    const clientInfo = await fetchClientCompleteInfo(clientId, session);
 
@@ -3880,6 +3917,9 @@ if (!clientInfo?.hasUsablePricingOption) {
   err.bookingCode = "NO_VALID_SERVICE";
   throw err;
 }
+// Mindbody moves waitlisted clients into class later without asking for
+// payment, so the credit must already cover the class date now.
+resolveClassPayment(clientInfo, String(liveClass.StartDateTime || "").slice(0, 10), null, studioToday());
 
 
 }
@@ -4784,8 +4824,44 @@ function normalizeOAuthSession(data, options = {}) {
   };
 }
 
-async function verifyStudioSession(session, response) {
+// Every signed-in request used to re-read the client's full Mindbody profile
+// (a billed call). For read-only GET requests an "active" result is reused for
+// 10 minutes per client on this server instance. Anything that changes data
+// (booking, buying, profile edits) always checks Mindbody first, and a
+// revoked or failed check is never cached.
+const VERIFIED_PROFILE_TTL_MS = 10 * 60 * 1000;
+const verifiedProfiles = new Map();
+
+export function resetVerifiedProfiles() {
+  verifiedProfiles.clear();
+}
+
+// Read-only pages that reload often. Sign-in, callbacks and every write
+// always verify with Mindbody.
+const PROFILE_CHECK_REUSE_PATHS = new Set(["/api/auth/session", "/api/account/me", "/api/client/dashboard", "/api/client/schedule", "/api/client/eligibility", "/api/client/milestones"]);
+
+function canReuseProfileCheck(request) {
+  if (String(request?.method || "GET").toUpperCase() !== "GET") return false;
+  try {
+    return PROFILE_CHECK_REUSE_PATHS.has(new URL(request.url || "/", "http://localhost").pathname);
+  } catch (_) {
+    return false;
+  }
+}
+
+// The sealed session value as sent, hashed: every sign-in gets a new one.
+function rawSessionToken(request) {
+  const cookies = parseCookies(request?.headers?.cookie || "");
+  const value = readChunkedCookie(cookies, SESSION_COOKIE) || String(request?.headers?.authorization || "");
+  return value ? createHash("sha256").update(value).digest("hex") : "";
+}
+
+async function verifyStudioSession(session, response, { allowCached = false, sessionToken = "" } = {}) {
   if (session.clientId) {
+    // Keyed to this exact signed-in session, so each new sign-in is checked fresh.
+    const verifiedKey = `${session.clientId}:${sessionToken}`;
+    allowCached = allowCached && Boolean(sessionToken);
+    if (allowCached && verifiedProfiles.get(verifiedKey) > Date.now()) return;
     let profile;
     try {
       const token = await getMindbodyActionToken("Verify studio profile access");
@@ -4798,10 +4874,15 @@ async function verifyStudioSession(session, response) {
     }
     const access = studioProfileAccess(profile, session.clientId, session.user?.email || session.user?.username);
     if (access === "revoked") {
+      verifiedProfiles.delete(verifiedKey);
       clearSessionCookie(response);
       throw httpError(401, "This Cave profile is no longer available. Create a new studio profile to use Cave again.");
     }
     if (access !== "active") throw httpError(503, "We could not verify your studio profile. Please try again.");
+    if (allowCached) {
+      if (verifiedProfiles.size > 5000) verifiedProfiles.clear();
+      verifiedProfiles.set(verifiedKey, Date.now() + VERIFIED_PROFILE_TTL_MS);
+    }
   }
 }
 
@@ -4836,7 +4917,7 @@ async function readHydratedSession(request, response) {
 
   const hydrated = await hydrateOAuthSession(session);
 
-  await verifyStudioSession(hydrated, response);
+  await verifyStudioSession(hydrated, response, { allowCached: canReuseProfileCheck(request), sessionToken: rawSessionToken(request) });
 
   if (hydrated !== session) {
     setSessionCookie(response, hydrated);
@@ -6734,6 +6815,7 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
         service.name ||
         "Class credit",
       remaining: normalizeRemaining(service),
+      activeDate: String(service.ActiveDate || service.StartDate || service.activeDate || "").slice(0, 10),
       status:
         service.MembershipStatus ||
         service.Status ||
@@ -6791,7 +6873,72 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
   };
 }
 
-export const AUTOPAY_UNPAID_BOOKING_DAYS = 7;
+
+const isoDay = (value) => {
+  const day = String(value || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : "";
+};
+
+// True when a class credit can pay for a class on classDate: started on or
+// before that day and not expired before it (the expiration day itself counts).
+// Mindbody can accept a ClientServiceId whose pass ends before the class, so the
+// date check must happen here, against the class date, not today.
+export function serviceCoversClassDate(service, classDate) {
+  if (!service || /guest\s*pass/i.test(String(service.name || ""))) return false;
+  const day = isoDay(classDate);
+  if (!day) return false;
+  const active = isoDay(service.activeDate);
+  const expires = isoDay(service.expirationDate);
+  return (!active || active <= day) && (!expires || expires >= day);
+}
+
+function formatPassEndDate(day) {
+  const value = new Date(`${day}T12:00:00Z`);
+  return Number.isFinite(value.getTime())
+    ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(value)
+    : day;
+}
+
+// Decides how a non-free class is paid for, from the client's live Mindbody
+// entitlements and the class date. Returns { clientServiceId, unpaidAutopay }
+// or throws 402 NO_VALID_SERVICE when nothing the client owns covers that day.
+export function resolveClassPayment(clientInfo, classDate, requestedServiceId, today) {
+  const day = isoDay(classDate);
+  const services = (clientInfo?.activeServices || []).filter((service) =>
+    !/guest\s*pass/i.test(String(service?.name || "")));
+  const covering = services.filter((service) => serviceCoversClassDate(service, day));
+  const requested = requestedServiceId == null || requestedServiceId === ""
+    ? null
+    : covering.find((service) => String(service.id) === String(requestedServiceId));
+  const chosen = requested || covering[0] || null;
+  if (chosen) return { clientServiceId: chosen.id ?? null, unpaidAutopay: false };
+
+  if (day && autopayUnpaidBookingAllowed(clientInfo, day, today)) {
+    return { clientServiceId: null, unpaidAutopay: true };
+  }
+
+  // A member with an active contract but no credit listed at all: leave the
+  // choice to Mindbody with payment required (it refuses if nothing is valid).
+  if (!services.length && (clientInfo?.activeMemberships || []).some((membership) => {
+    const ends = isoDay(membership?.expirationDate);
+    return !ends || !day || ends >= day;
+  })) {
+    return { clientServiceId: null, unpaidAutopay: false };
+  }
+
+  const lastEnd = services.map((service) => isoDay(service.expirationDate)).filter(Boolean).sort().pop();
+  const hasAutopay = (clientInfo?.activeMemberships || []).some((membership) => {
+    const ends = isoDay(membership?.expirationDate);
+    return /^active$/i.test(String(membership?.autopayStatus || "").trim()) && (!ends || !day || ends >= day);
+  });
+  const err = httpError(402, lastEnd && day && lastEnd < day
+    ? hasAutopay
+      ? `Your current pass ends on ${formatPassEndDate(lastEnd)}, before this class. You can book it once your membership renews.`
+      : `Your class credits end on ${formatPassEndDate(lastEnd)}, before this class. Renew or pick up a new pack on the Pricing page to book it.`
+    : "You need an active class pack or membership that covers this class date. Visit the Pricing page to get started.");
+  err.bookingCode = "NO_VALID_SERVICE";
+  throw err;
+}
 
 function studioToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -6804,15 +6951,19 @@ function addDaysToDate(date, days) {
 }
 
 // True only for a client with an active autopay contract whose next autopay
-// runs on or before the class date (so the next pass will exist by then),
-// for a class no more than AUTOPAY_UNPAID_BOOKING_DAYS days from today.
+// runs on or before the class date (so the next pass will exist by then) and
+// whose contract does not end before the class. Ongoing members can book any
+// future date the schedule has released (Rami, 2026-12-18); passes and packs
+// that end cannot.
 export function autopayUnpaidBookingAllowed(clientInfo, classDate, today) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(classDate || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(today || ""))) return false;
-  if (classDate < today || classDate > addDaysToDate(today, AUTOPAY_UNPAID_BOOKING_DAYS)) return false;
-  return (clientInfo?.activeMemberships || []).some((membership) =>
-    /^active$/i.test(String(membership?.autopayStatus || "").trim()) &&
-    (membership.upcomingAutopayDates || []).some((date) => date >= today && date <= classDate)
-  );
+  if (classDate <= today) return false;
+  return (clientInfo?.activeMemberships || []).some((membership) => {
+    const contractEnds = String(membership?.expirationDate || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(contractEnds) && contractEnds < classDate) return false;
+    return /^active$/i.test(String(membership?.autopayStatus || "").trim()) &&
+      (membership.upcomingAutopayDates || []).some((date) => date >= today && date <= classDate);
+  });
 }
 
 async function assertScheduleRelease(classItem, clientId, session) {
@@ -6826,6 +6977,54 @@ async function assertScheduleRelease(classItem, clientId, session) {
   const error = httpError(403, "Next month’s schedule opens on the 18th for members and the 20th for everyone.");
   error.bookingCode = "SCHEDULE_NOT_RELEASED";
   throw error;
+}
+
+function liveClassName(classItem) {
+  return String(classItem?.ClassDescription?.Name || classItem?.Name || classItem?.ClassName || "").trim();
+}
+
+// Studio rule: one class per day per client, except Cave Stretch. Visits must be
+// the client's schedule for the class's studio date (includes past visits that day).
+async function assertNoSameDayConflict(visits, classItem, classId, classDate, token) {
+  const className = liveClassName(classItem);
+  if (isStretchClassName(className)) return;
+  const classNameById = new Map();
+  const unnamed = visits.some((visit) => Number(visit?.ClassId || visit?.Class?.Id) && !visitClassName(visit));
+  if (unnamed) {
+    try {
+      const dayClasses = firstListByKey(await bookingRequest("/class/classes", {
+        token,
+        params: { "request.startDateTime": classDate, "request.endDateTime": classDate,
+          "request.schedulingWindow": "false", "request.hideCanceledClasses": "false", "request.limit": "200" }
+      }), "Classes");
+      for (const item of dayClasses) classNameById.set(Number(item.Id), liveClassName(item));
+    } catch (error) {
+      console.warn("[same-day-rule] Could not look up class names; unnamed bookings count as classes:", error.message);
+    }
+  }
+  const conflict = findSameDayConflict(visits, { classId, className, classNameById });
+  if (!conflict) return;
+  const conflictName = visitClassName(conflict) || classNameById.get(Number(conflict.ClassId || conflict.Class?.Id)) || "";
+  const err = httpError(409, sameDayConflictMessage(conflict, conflictName));
+  err.bookingCode = "ONE_CLASS_PER_DAY";
+  throw err;
+}
+
+async function fetchClientVisitsForDate(clientId, classDate, token) {
+  const all = [];
+  for (let offset = 0; ; offset += 200) {
+    const schedule = await bookingRequest("/client/clientschedule", {
+      token,
+      params: { "request.clientId": clientId, "request.startDate": classDate, "request.endDate": classDate,
+        "request.includeWaitlistEntries": "true", "request.limit": "200", "request.offset": String(offset) }
+    });
+    const visits = schedule?.ClientSchedule?.Visits ?? schedule?.Visits;
+    if (!Array.isArray(visits)) throw httpError(503, "We could not verify your reservations. Please refresh before trying again.");
+    all.push(...visits);
+    if (visits.length < 200) break;
+    if (offset >= 2000) throw httpError(503, "We could not verify all your reservations. Please contact the studio.");
+  }
+  return all;
 }
 
 async function bookClassWithValidation(session, classId, clientServiceId, classHint = {}) {
@@ -6913,6 +7112,7 @@ if (!classItem) {
   const staffToken = await getMindbodyActionToken("Class booking");
   const classDate = String(classItem.StartDateTime || classHint.startDateTime || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(classDate)) throw httpError(503, "We could not verify this class date. Please refresh the schedule.");
+  const sameDayVisits = [];
   for (let offset = 0; ; offset += 200) {
     const schedule = await bookingRequest("/client/clientschedule", {
       token: staffToken,
@@ -6923,9 +7123,11 @@ if (!classItem) {
     if (!Array.isArray(visits)) throw httpError(503, "We could not verify your reservations. Please refresh before trying again.");
     const existing = visits.find((visit) => isActiveClassBooking(visit, classId));
     if (existing) return { alreadyBooked: true, Visit: existing };
+    sameDayVisits.push(...visits);
     if (visits.length < 200) break;
     if (offset >= 2000) throw httpError(503, "We could not verify all your reservations. Please contact the studio.");
   }
+  await assertNoSameDayConflict(sameDayVisits, classItem, classId, classDate, lookupToken);
 
   if (classItem.IsCanceled) {
     const err = httpError(400, "This class has been canceled.");
@@ -6963,57 +7165,15 @@ if (!classItem) {
       throw err;
     }
 
-    if (!resolvedServiceId) {
-      resolvedServiceId = clientInfo.defaultClientServiceId;
-    }
-
-    // A monthly contract can create a new client service at the next billing
-    // cycle. Do not force the current cycle's expiring service onto a future
-    // class; when the active contract covers that date, Mindbody should select
-    // the appropriate contract-backed service itself.
-    const classStartsAt = new Date(
-      classItem.StartDateTime || classHint?.startDateTime || ""
-    ).getTime();
-
-    if (resolvedServiceId && Number.isFinite(classStartsAt)) {
-      const selectedService = clientInfo.activeServices?.find(
-        (service) => String(service.id) === String(resolvedServiceId)
-      );
-      const serviceExpiresAt = selectedService?.expirationDate
-        ? new Date(`${String(selectedService.expirationDate).slice(0, 10)}T23:59:59`).getTime()
-        : 0;
-      const contractCoversClass = clientInfo.activeMemberships?.some((membership) => {
-        if (!membership.expirationDate) return true;
-        const contractExpiresAt = new Date(
-          `${String(membership.expirationDate).slice(0, 10)}T23:59:59`
-        ).getTime();
-        return Number.isFinite(contractExpiresAt) && contractExpiresAt >= classStartsAt;
-      });
-
-      if (serviceExpiresAt && serviceExpiresAt < classStartsAt && contractCoversClass) {
-        resolvedServiceId = null;
-      }
-    }
-
-    if (Number.isFinite(classStartsAt)) {
-      // Members on an active autopay can reserve a class up to a week ahead
-      // when it falls after their current pass but on or after their next
-      // autopay date. Mindbody books it unpaid (no charge now) and marks it
-      // paid when the autopay creates the next pass. Requires Mindbody's
-      // "Client Unpaid Scheduling Restrictions" to allow autopay clients.
-      const coveringService = resolvedServiceId
-        ? clientInfo.activeServices?.find((service) => String(service.id) === String(resolvedServiceId))
-        : null;
-      const coveringExpiresAt = coveringService?.expirationDate
-        ? new Date(`${String(coveringService.expirationDate).slice(0, 10)}T23:59:59`).getTime()
-        : 0;
-      const currentPassCoversClass = Boolean(resolvedServiceId) && (!coveringExpiresAt || coveringExpiresAt >= classStartsAt);
-      const classDateOnly = String(classItem.StartDateTime || classHint?.startDateTime || "").slice(0, 10);
-      if (!currentPassCoversClass && autopayUnpaidBookingAllowed(clientInfo, classDateOnly, studioToday())) {
-        resolvedServiceId = null;
-        unpaidAutopayBooking = true;
-      }
-    }
+    const classDateOnly = String(classItem.StartDateTime || classHint?.startDateTime || "").slice(0, 10);
+    const payment = resolveClassPayment(clientInfo, classDateOnly, clientServiceId, studioToday());
+    resolvedServiceId = payment.clientServiceId;
+    // Members on an active autopay whose contract runs past the class can
+    // reserve a class after their current pass, on or after their next
+    // autopay date. Mindbody books it unpaid (no charge now) and marks it
+    // paid when the autopay creates the next pass. Requires Mindbody's
+    // "Client Unpaid Scheduling Restrictions" to allow autopay clients.
+    unpaidAutopayBooking = payment.unpaidAutopay;
   } catch (serviceErr) {
     if (serviceErr.bookingCode === "NO_VALID_SERVICE") throw serviceErr;
     console.warn("[book-class] Could not verify client services; booking blocked:", serviceErr.message);
@@ -8369,6 +8529,14 @@ function enforceGiftCardRateLimit(request) {
   if (current.count > GIFT_CARD_RATE_LIMIT.count) {
     throw httpError(429, "Too many gift-card attempts. Please wait 15 minutes and try again.");
   }
+}
+
+// For responses that are the same for every visitor, so Vercel's CDN can share them.
+function sendPublicJson(response, status, cacheControl, payload) {
+  response.statusCode = status;
+  response.setHeader("Content-Type", "application/json; charset=utf-8");
+  response.setHeader("Cache-Control", cacheControl);
+  response.end(JSON.stringify(payload));
 }
 
 function sendJson(response, status, payload) {

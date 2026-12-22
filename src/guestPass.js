@@ -21,3 +21,11 @@ export function hasAvailableMonthlyGuestPass(eligibility) {
   const guestPass = eligibility?.monthlyGuestPass;
   return guestPass?.eligible === true && guestPass?.available === true;
 }
+
+// Classes the monthly guest pass can't be used for. Yalla Move x Cave is a
+// weekly all-levels Cave Signature class, so guests are welcome there.
+const GUEST_PASS_EXCLUDED_CLASS_PATTERN = /cave\s*intensified|latin\s*night/i;
+
+export function isGuestPassRestrictedClass(className) {
+  return GUEST_PASS_EXCLUDED_CLASS_PATTERN.test(String(className || ""));
+}

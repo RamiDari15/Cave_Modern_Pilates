@@ -71,6 +71,14 @@ async function request(body, path = "/api/mindbody/book-class", method = "POST")
 
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const plus = (days) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+// Latest class date the schedule has released (members from the 18th, everyone
+// from the 20th, for next month), so tests never hit SCHEDULE_NOT_RELEASED.
+const lastReleased = (member) => {
+  const [y, m, d] = today.split("-").map(Number);
+  const months = d >= (member ? 18 : 20) ? 2 : 1;
+  return new Date(Date.UTC(y, m - 1 + months, 0)).toISOString().slice(0, 10);
+};
+const releasedPlus = (days, member) => { const want = plus(days), last = lastReleased(member); return want < last ? want : last; };
 const PLAN = "Founding Members Unlimited Memberships First 25";
 
 function setup({ autopay = "Active", autopayDate = plus(1), passExpires = today, classDate = plus(2), passName = PLAN, withContract = true } = {}) {
@@ -97,8 +105,10 @@ test("autopay members can reserve unpaid only past their current pass", async (t
   await t.test("member without an active autopay keeps the payment requirement", async () => {
     for (const autopay of ["Inactive", "Suspended", ""]) {
       setup({ autopay });
-      await request({ classId: 77 });
-      assert.equal(lastBookingBody?.RequirePayment, true, autopay);
+      const result = await request({ classId: 77 });
+      // Never booked unpaid: either refused (pass ends before the class) or
+      // sent with payment required.
+      assert.ok(result.status === 402 ? posts === 0 : lastBookingBody?.RequirePayment === true, `${autopay}: ${JSON.stringify(result.body)}`);
     }
   });
 
@@ -117,10 +127,19 @@ test("autopay members can reserve unpaid only past their current pass", async (t
     assert.equal(lastBookingBody.ClientServiceId, 20);
   });
 
-  await t.test("more than a week ahead still requires payment", async () => {
-    setup({ classDate: plus(8) });
-    await request({ classId: 77 });
-    assert.equal(lastBookingBody?.RequirePayment, true);
+  await t.test("ongoing autopay member can book weeks ahead unpaid", async () => {
+    setup({ classDate: releasedPlus(20, true) });
+    const result = await request({ classId: 77 });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(lastBookingBody.RequirePayment, false);
+  });
+
+  await t.test("contract that ends before the class cannot book past the pass", async () => {
+    setup({ passExpires: plus(3), classDate: releasedPlus(20, true) });
+    contracts[0].EndDate = `${plus(5)}T00:00:00`;
+    const result = await request({ classId: 77 });
+    assert.equal(result.status, 402, JSON.stringify(result.body));
+    assert.equal(posts, 0);
   });
 
   await t.test("class before the next autopay date still requires payment", async () => {
@@ -135,7 +154,8 @@ test("autopayUnpaidBookingAllowed rules", () => {
   assert.equal(autopayUnpaidBookingAllowed(member, "2026-12-06", "2026-12-04"), true);
   assert.equal(autopayUnpaidBookingAllowed(member, "2026-12-05", "2026-12-04"), true);
   assert.equal(autopayUnpaidBookingAllowed(member, "2026-12-11", "2026-12-04"), true);
-  assert.equal(autopayUnpaidBookingAllowed(member, "2026-12-12", "2026-12-04"), false);
+  assert.equal(autopayUnpaidBookingAllowed(member, "2027-02-12", "2026-12-04"), true);
+  assert.equal(autopayUnpaidBookingAllowed({ activeMemberships: [{ autopayStatus: "Active", expirationDate: "2026-12-31", upcomingAutopayDates: ["2026-12-05"] }] }, "2027-01-02", "2026-12-04"), false);
   assert.equal(autopayUnpaidBookingAllowed(member, "2026-12-04", "2026-12-04"), false);
   assert.equal(autopayUnpaidBookingAllowed({ activeMemberships: [{ autopayStatus: "Inactive", upcomingAutopayDates: ["2026-12-05"] }] }, "2026-12-06", "2026-12-04"), false);
   assert.equal(autopayUnpaidBookingAllowed({ activeMemberships: [] }, "2026-12-06", "2026-12-04"), false);
