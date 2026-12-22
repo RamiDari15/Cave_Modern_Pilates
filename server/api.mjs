@@ -5,6 +5,7 @@ import { studioProfileAccess } from "./studioProfileAccess.mjs";
 import { deletionServices, deletionIdentity, requestReceipt, submitDeletionRequest, sessionPredatesErasure } from "./deletionRequests.mjs";
 import { deletionHandoff } from "./accountDeletion.mjs";
 import { createBookingSingleFlight } from "./bookingGuard.mjs";
+import { ADVANCED_CLASS_LOCKED, ADVANCED_CLASS_MINIMUM, advancedClassMessage, isAdvancedClassName } from "../src/advancedClass.js";
 import { findSameDayConflict, isActiveClassBooking, isCancelledVisit, isStretchClassName, sameDayConflictMessage, visitClassName } from "../src/bookingGuard.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -15,7 +16,7 @@ import { getGuestPassPeriod, isGuestPassRestrictedClass } from "../src/guestPass
 import { isBlackFridaySaleActive, isBlackFridayServiceReady, isBlackFridayOffer, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible } from "../src/promotionWindows.js";
 import { cartPurchaseEvents, buildMetaEvent, recordConversion } from "./adConversions.mjs";
 import { supportedMembershipQuote, membershipQuoteMatches, normalizeMindbodyContract } from "./contract-catalog.mjs";
-import { clientMilestones, handleFrontDeskRequest, hasFrontDeskSession } from "./frontDesk.mjs";
+import { clientCompletedClassCount, clientMilestones, handleFrontDeskRequest, hasFrontDeskSession } from "./frontDesk.mjs";
 import { handleLeaderboardRequest } from "./leaderboard.mjs";
 
 function confirmedPurchaseTotal(result) {
@@ -3897,6 +3898,8 @@ const liveClass = firstListByKey(classData, "Classes").find(item => Number(item.
 if (!liveClass) throw httpError(404, "This class could not be found. Please refresh the schedule.");
 await assertScheduleRelease(liveClass, clientId, session);
 if (liveClass.IsCanceled) throw httpError(409, "This class has been canceled.");
+// Mindbody moves people from the waitlist into class, so the same rule applies.
+await assertAdvancedClassReady(liveClass, clientId);
 if (!isStretchClassName(liveClassName(liveClass))) {
   const waitlistDate = String(liveClass.StartDateTime || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(waitlistDate)) throw httpError(503, "We could not verify this class date. Please refresh the schedule.");
@@ -3972,6 +3975,7 @@ if (waitlistAvailability(liveClass.TotalBookedWaitlist, liveClass.WaitListSize).
   } catch (error) {
     sendJson(response, error.status || 500, {
       message: publicApiErrorMessage(error),
+      ...(error.bookingCode ? { code: error.bookingCode } : {}),
       details: error.data || null
     });
     return true;
@@ -6983,6 +6987,26 @@ function liveClassName(classItem) {
   return String(classItem?.ClassDescription?.Name || classItem?.Name || classItem?.ClassName || "").trim();
 }
 
+// Studio rule: Power Hour and Intensified need 10 completed classes first. When
+// the class history can't be read, the booking is refused rather than let through.
+async function assertAdvancedClassReady(classItem, clientId) {
+  const className = liveClassName(classItem);
+  if (!isAdvancedClassName(className)) return;
+  let completed;
+  try {
+    completed = await clientCompletedClassCount(clientId, frontDeskDependencies());
+  } catch (error) {
+    console.warn("[advanced-class] Could not read class history; booking blocked:", error.message);
+    const err = httpError(503, "We couldn’t check your class history. Please try again in a moment.");
+    err.bookingCode = "CLASS_HISTORY_UNAVAILABLE";
+    throw err;
+  }
+  if (completed >= ADVANCED_CLASS_MINIMUM) return;
+  const err = httpError(403, advancedClassMessage(className, completed));
+  err.bookingCode = ADVANCED_CLASS_LOCKED;
+  throw err;
+}
+
 // Studio rule: one class per day per client, except Cave Stretch. Visits must be
 // the client's schedule for the class's studio date (includes past visits that day).
 async function assertNoSameDayConflict(visits, classItem, classId, classDate, token) {
@@ -7127,6 +7151,7 @@ if (!classItem) {
     if (visits.length < 200) break;
     if (offset >= 2000) throw httpError(503, "We could not verify all your reservations. Please contact the studio.");
   }
+  await assertAdvancedClassReady(classItem, clientId);
   await assertNoSameDayConflict(sameDayVisits, classItem, classId, classDate, lookupToken);
 
   if (classItem.IsCanceled) {

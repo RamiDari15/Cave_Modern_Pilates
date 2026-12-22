@@ -1,3 +1,5 @@
+import { isAdvancedClassName } from "./advancedClass.js";
+
 export const GUEST_PASS_TIME_ZONE = "America/Detroit";
 
 export function getGuestPassPeriod(now = new Date()) {
@@ -23,9 +25,10 @@ export function hasAvailableMonthlyGuestPass(eligibility) {
 }
 
 // Classes the monthly guest pass can't be used for. Yalla Move x Cave is a
-// weekly all-levels Cave Signature class, so guests are welcome there.
-const GUEST_PASS_EXCLUDED_CLASS_PATTERN = /cave\s*intensified|latin\s*night/i;
+// weekly all-levels Cave Signature class, so guests are welcome there. The
+// advanced classes (Intensified, Power Hour) need prior Cave classes.
+const GUEST_PASS_EXCLUDED_CLASS_PATTERN = /latin\s*night/i;
 
 export function isGuestPassRestrictedClass(className) {
-  return GUEST_PASS_EXCLUDED_CLASS_PATTERN.test(String(className || ""));
+  return isAdvancedClassName(className) || GUEST_PASS_EXCLUDED_CLASS_PATTERN.test(String(className || ""));
 }

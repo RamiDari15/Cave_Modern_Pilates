@@ -947,6 +947,15 @@ async function clientDetail(clientId, deps) {
   };
 }
 
+// Completed classes only (not cancelled, missed, or still to come), the same
+// number the client sees on the account page.
+export async function clientCompletedClassCount(clientId, deps) {
+  const token = await deps.getMindbodyActionToken("Client class count");
+  const now = studioLocalNow();
+  const summary = await clientVisitSummary(String(clientId), now, addDays(now.slice(0, 10), 60), false, token, deps);
+  return summary.completedCount;
+}
+
 // Client-facing milestone progress for /account. Uses the same counting rule
 // and 10-minute visit cache as the front desk, so a signed-in client sees the
 // number staff see. One paged /client/clientvisits read per client per cache.
