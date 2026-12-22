@@ -12,6 +12,7 @@ for (const key of Object.keys(process.env)) {
   if (/^(BOOKING_|MINDBODY_|FRONT_DESK_|SESSION_SECRET$)/.test(key)) delete process.env[key];
 }
 Object.assign(process.env, {
+  FRONT_DESK_MINDBODY: "on",
   NODE_ENV: "test",
   SESSION_SECRET: "front-desk-test-session-secret",
   BOOKING_API_KEY: "front-desk-test-api-key",

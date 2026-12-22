@@ -69,3 +69,26 @@ test("only the 18th and 19th need the personal class list", async () => {
   assert.equal(isMemberEarlyReleaseWindow("2026-12-19"), true);
   assert.equal(isMemberEarlyReleaseWindow("2026-12-20"), false);
 });
+
+test("front desk Mindbody reads are off unless FRONT_DESK_MINDBODY=on", async () => {
+  const { frontDeskMindbodyPaused, handleFrontDeskRequest } = await import("../server/frontDesk.mjs");
+  assert.equal(frontDeskMindbodyPaused({}), true);
+  assert.equal(frontDeskMindbodyPaused({ FRONT_DESK_MINDBODY: "on" }), false);
+  const saved = process.env.FRONT_DESK_MINDBODY;
+  delete process.env.FRONT_DESK_MINDBODY;
+  try {
+    for (const path of ["/api/front-desk/sync", "/api/front-desk/dashboard", "/api/front-desk/client-search", "/api/front-desk/client"]) {
+      let sent;
+      const handled = await handleFrontDeskRequest({ method: "GET", headers: {} }, { setHeader() {} }, new URL(`http://x${path}`), {
+        sendJson: (res, status, body) => { sent = { status, body }; },
+        httpError: (status, message) => Object.assign(new Error(message), { status }),
+        bookingRequest: () => assert.fail("no Mindbody call while paused")
+      });
+      assert.equal(handled, true);
+      assert.equal(sent.status, 503);
+      assert.equal(sent.body.code, "FRONT_DESK_PAUSED");
+    }
+  } finally {
+    if (saved !== undefined) process.env.FRONT_DESK_MINDBODY = saved;
+  }
+});
