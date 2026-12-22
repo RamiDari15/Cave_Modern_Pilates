@@ -1,3 +1,4 @@
+import { recordMindbodyCall } from "./mindbodyUsage.mjs";
 import { isCaveIntro, introPrice, quoteIntroCart } from "./introPricing.mjs";
 import { isScheduleReleased } from "../src/scheduleRelease.js";
 import { waitlistAvailability } from "../src/waitlist.js";
@@ -70,6 +71,31 @@ const liveClassesCache = {
   expiresAt: 0,
   TTL_MS: 2 * 60 * 1000
 };
+
+export const PUBLIC_CLASSES_CACHE_CONTROL = "public, max-age=0, s-maxage=120, stale-while-revalidate=60";
+
+// Members see next month's classes early. That check costs 3 billed calls
+// (clientcompleteinfo, clientservices, clientcontracts), so its answer is kept
+// per client: 10 minutes when they have a membership, 2 minutes when they do
+// not (so a new purchase shows the early classes quickly).
+const EARLY_ACCESS_MEMBER_TTL_MS = 10 * 60 * 1000;
+const EARLY_ACCESS_NON_MEMBER_TTL_MS = 2 * 60 * 1000;
+const earlyAccessCache = new Map();
+
+export async function scheduleEarlyAccess(clientId, session, { lookup = fetchClientCompleteInfo, nowMs = Date.now() } = {}) {
+  const key = String(clientId);
+  const cached = earlyAccessCache.get(key);
+  if (cached && cached.expiresAt > nowMs) return cached.member;
+  const info = await lookup(clientId, session);
+  const member = Boolean(info?.activeMemberships?.length || info?.upcomingMemberships?.length);
+  if (earlyAccessCache.size > 5000) earlyAccessCache.clear();
+  earlyAccessCache.set(key, { member, expiresAt: nowMs + (member ? EARLY_ACCESS_MEMBER_TTL_MS : EARLY_ACCESS_NON_MEMBER_TTL_MS) });
+  return member;
+}
+
+export function resetScheduleEarlyAccess() {
+  earlyAccessCache.clear();
+}
 
 // Each catalog rebuild costs 2-3 Mindbody calls (billed past 1,000 a day).
 // Rami asked (2026-12-08) for the public price list to refresh once a night:
@@ -997,6 +1023,14 @@ return true;
       try {
         const allClasses = await fetchLiveClasses(locationId);
         const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        // ?scope=public never reads the visitor's session, so Vercel's CDN can
+        // share one copy for a minute across every visitor and instance
+        // (each server miss costs about 4 billed /class/classes pages).
+        if (url.searchParams.get("scope") === "public") {
+          const classes = allClasses.filter(item => isScheduleReleased(item.startTime, false, today));
+          sendPublicJson(response, 200, PUBLIC_CLASSES_CACHE_CONTROL, { ok: true, data: { classes } });
+          return true;
+        }
         let member = false;
         if (allClasses.some(item => !isScheduleReleased(item.startTime, false, today) && isScheduleReleased(item.startTime, true, today))) {
           const session = readSession(request);
@@ -1005,8 +1039,7 @@ return true;
             // breaking the whole schedule for this client.
             try {
               const clientId = await resolveSessionClientId(session);
-              const info = clientId ? await fetchClientCompleteInfo(clientId, session) : null;
-              member = Boolean(info?.activeMemberships?.length || info?.upcomingMemberships?.length);
+              member = clientId ? await scheduleEarlyAccess(clientId, session) : false;
             } catch (error) {
               console.error("[schedule] member early access check failed:", error?.status || "", error?.message || error);
             }
@@ -1038,7 +1071,9 @@ return true;
         if (locationId) params["request.locationId"] = locationId;
         const data = await bookingRequest("/class/classdescriptions", { params });
         const descriptions = firstListByKey(data, "ClassDescriptions");
-        sendJson(response, 200, {
+        // Class descriptions are public studio copy; share them on the CDN
+        // until the next studio midnight.
+        sendPublicJson(response, 200, pricingCatalogCacheControl(), {
           ok: true,
           data: {
             classDescriptions: descriptions.map((d) => ({
@@ -1383,7 +1418,7 @@ return true;
           });
         }
 
-        liveClassesCache.expiresAt = 0;
+        invalidateLiveClasses();
         sendJson(response, 200, {
           ok: true,
           message: "Guest booked.",
@@ -1459,7 +1494,7 @@ return true;
         }
 
         await deleteMonthlyGuestPass(memberClientId, classId, redemption.benefit_month);
-        liveClassesCache.expiresAt = 0;
+        invalidateLiveClasses();
         sendJson(response, 200, { ok: true, message: "Guest booking cancelled." });
       } catch (error) {
         sendJson(response, error.status || 503, {
@@ -1530,7 +1565,7 @@ return true;
           ...(staffToken ? { token: staffToken } : {}),
           body: unbookBody
         });
-        liveClassesCache.expiresAt = 0;
+        invalidateLiveClasses();
         sendJson(response, 200, { ok: true, data: result });
       } catch (err) {
         const message = err.data?.Error?.Message || err.data?.Message || err.message || "Could not cancel this booking.";
@@ -1564,6 +1599,10 @@ return true;
 
   try {
     const staffToken = await getMindbodyActionToken("Remove waitlist");
+    const clientId = await resolveSessionClientId(session);
+    if (!clientId) throw httpError(400, "We could not match your login to a studio account. Please sign out and try again.");
+    // Only the signed-in client's own waitlist spot can be removed.
+    await assertOwnWaitlistEntry(clientId, waitlistEntryId, staffToken);
 
     const result = await bookingRequest("/class/removefromwaitlist", {
       method: "POST",
@@ -1583,7 +1622,7 @@ return true;
       })
     );
 
-    liveClassesCache.expiresAt = 0;
+    invalidateLiveClasses();
 
     sendJson(response, 200, {
       ok: true,
@@ -1687,8 +1726,10 @@ return true;
 
     if (path === "/api/gift-cards/options" && request.method === "GET") {
       try {
+        // The list (not the sale) is cached like the price list: until the
+        // next studio midnight on Vercel's CDN. The purchase re-reads it live.
         const giftCards = await fetchMindbodyGiftCards();
-        sendJson(response, 200, { ok: true, giftCards });
+        sendPublicJson(response, 200, pricingCatalogCacheControl(), { ok: true, giftCards });
       } catch (error) {
         const status = error.status >= 400 && error.status < 600 ? error.status : 503;
         sendJson(response, status, {
@@ -2202,8 +2243,12 @@ return true;
     };
   });
 
+  // ?schedule=0 skips the 90-day schedule read (the account page loads
+  // /api/client/schedule itself); ?rewards=0 skips reward points.
+  const skipSchedule = url.searchParams.get("schedule") === "0";
+  const skipRewards = url.searchParams.get("rewards") === "0";
   const [scheduleResult, rewardsResult] = await Promise.allSettled([
-    bookingRequest("/client/clientschedule", {
+    skipSchedule ? Promise.resolve(null) : bookingRequest("/client/clientschedule", {
       ...staffAuth,
       params: {
         "request.clientId": clientId,
@@ -2213,7 +2258,7 @@ return true;
         "request.crossRegionalLookup": "true"
       }
     }),
-    bookingRequest("/client/rewardpoints", {
+    skipRewards ? Promise.resolve(null) : bookingRequest("/client/rewardpoints", {
       ...staffAuth,
       params: {
         "request.clientId": clientId
@@ -3901,7 +3946,8 @@ const classData = await bookingRequest("/class/classes", {
 });
 const liveClass = firstListByKey(classData, "Classes").find(item => Number(item.Id) === classId);
 if (!liveClass) throw httpError(404, "This class could not be found. Please refresh the schedule.");
-await assertScheduleRelease(liveClass, clientId, session);
+const loadClientInfo = onceClientInfo(clientId, session);
+await assertScheduleRelease(liveClass, clientId, session, loadClientInfo);
 if (liveClass.IsCanceled) throw httpError(409, "This class has been canceled.");
 // Mindbody moves people from the waitlist into class, so the same rule applies.
 await assertAdvancedClassReady(liveClass, clientId);
@@ -3914,7 +3960,7 @@ if (!isStretchClassName(liveClassName(liveClass))) {
   await assertNoSameDayConflict(dayVisits, liveClass, classId, waitlistDate, staffToken);
 }
 if (!isClassFree(liveClass)) {
-   const clientInfo = await fetchClientCompleteInfo(clientId, session);
+   const clientInfo = await loadClientInfo();
 
 if (!clientInfo?.hasUsablePricingOption) {
   const err = httpError(
@@ -3952,7 +3998,7 @@ if (waitlistAvailability(liveClass.TotalBookedWaitlist, liveClass.WaitListSize).
       }
     });
 
-    liveClassesCache.expiresAt = 0;
+    invalidateLiveClasses();
 
     sendJson(response, 200, {
       ok: true,
@@ -4941,6 +4987,7 @@ async function lookupPlatformProfile(accessToken) {
 
   try {
     // Get the consumer's Platform userId
+    recordMindbodyCall("platform-api");
     const meResp = await fetch(`${PLATFORM_API_BASE_URL}/account/v1/me`, {
       headers: {
         "Api-Key": apiKey,
@@ -4975,6 +5022,7 @@ async function fetchPlatformMe(accessToken) {
   if (!apiKey || !accessToken) return null;
 
   try {
+    recordMindbodyCall("platform-api");
     const resp = await fetch(`${PLATFORM_API_BASE_URL}/account/v1/me`, {
       headers: {
         "Api-Key": apiKey,
@@ -5000,6 +5048,7 @@ async function fetchPlatformMeWithStatus(accessToken) {
   if (!accessToken) return { ok: false, status: 0, error: "No OAuth access token in session" };
 
   try {
+    recordMindbodyCall("platform-api");
     const resp = await fetch(`${PLATFORM_API_BASE_URL}/account/v1/me`, {
       headers: {
         "Api-Key": apiKey,
@@ -5025,6 +5074,7 @@ async function fetchPlatformBusinessProfiles(userId, accessToken) {
   if (!apiKey || !accessToken || !userId) return [];
 
   try {
+    recordMindbodyCall("platform-api");
     const resp = await fetch(`${PLATFORM_API_BASE_URL}/account/v1/users/${encodeURIComponent(userId)}/businessprofiles`, {
       headers: {
         "Api-Key": apiKey,
@@ -6463,30 +6513,29 @@ if (isCanceled) {
   };
 }
 
-async function fetchLiveClasses(locationId) {
-  const { siteId } = getBookingConfig();
-  const cacheKey = `${siteId}:${locationId || "all"}:live-classes`;
-  const now = Date.now();
+// The schedule covers 62 days (members may reserve into next month), about 4
+// billed /class/classes pages. Spots change most for the next two weeks, so
+// that part refreshes every 2 minutes (1 page) and the rest every 15 minutes.
+// Concurrent misses share one Mindbody read.
+const NEAR_CLASS_DAYS = 14;
+const FAR_CLASSES_TTL_MS = 15 * 60 * 1000;
+const farClassesCache = { key: "", data: [], expiresAt: 0 };
+const liveClassReads = new Map();
 
-  if (liveClassesCache.key === cacheKey && liveClassesCache.expiresAt > now) {
-    return liveClassesCache.data;
-  }
+function invalidateLiveClasses() {
+  liveClassesCache.expiresAt = 0;
+  farClassesCache.expiresAt = 0;
+}
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const future = new Date(today);
-  // Active members may reserve into the following month.
-  future.setDate(future.getDate() + 62);
-
-  const staffToken = await getMindbodyActionToken("Schedule availability");
+async function readClassRange(start, end, locationId, staffToken) {
   const classes = [];
   const limit = 200;
   let offset = 0;
 
   while (offset < 2000) {
     const params = {
-      "request.startDateTime": formatApiDate(today),
-      "request.endDateTime": formatApiDate(future),
+      "request.startDateTime": formatApiDate(start),
+      "request.endDateTime": formatApiDate(end),
       "request.hideCanceledClasses": "true",
       "request.schedulingWindow": "false",
       "request.limit": String(limit),
@@ -6511,18 +6560,52 @@ async function fetchLiveClasses(locationId) {
     }
   }
 
-  const normalized = classes
+  return classes
     .filter((item) => item && typeof item === "object" && !item.IsCanceled)
     .map(normalizeClassFull)
-    .filter(Boolean)
-    .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
-
-  liveClassesCache.key = cacheKey;
-  liveClassesCache.data = normalized;
-  liveClassesCache.expiresAt = now + liveClassesCache.TTL_MS;
-
-  return normalized;
+    .filter(Boolean);
 }
+
+async function cachedClassRange(cache, ttlMs, cacheKey, start, end, locationId) {
+  const now = Date.now();
+  if (cache.key === cacheKey && cache.expiresAt > now) return cache.data;
+  const flightKey = `${cacheKey}:${cache === farClassesCache ? "far" : "near"}`;
+  if (!liveClassReads.has(flightKey)) {
+    liveClassReads.set(flightKey, (async () => {
+      const staffToken = await getMindbodyActionToken("Schedule availability");
+      const data = await readClassRange(start, end, locationId, staffToken);
+      cache.key = cacheKey;
+      cache.data = data;
+      cache.expiresAt = Date.now() + ttlMs;
+      return data;
+    })().finally(() => liveClassReads.delete(flightKey)));
+  }
+  return liveClassReads.get(flightKey);
+}
+
+async function fetchLiveClasses(locationId) {
+  const { siteId } = getBookingConfig();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const split = new Date(today);
+  split.setDate(split.getDate() + NEAR_CLASS_DAYS);
+  const future = new Date(today);
+  // Active members may reserve into the following month.
+  future.setDate(future.getDate() + 62);
+  const dayKey = formatApiDate(today);
+  const cacheKey = `${siteId}:${locationId || "all"}:${dayKey}`;
+
+  const [near, far] = await Promise.all([
+    cachedClassRange(liveClassesCache, liveClassesCache.TTL_MS, cacheKey, today, split, locationId),
+    cachedClassRange(farClassesCache, FAR_CLASSES_TTL_MS, cacheKey, split, future, locationId)
+  ]);
+
+  const byId = new Map();
+  for (const item of [...far, ...near]) byId.set(String(item.id ?? item.classId ?? `${item.startTime}:${item.name}`), item);
+  return [...byId.values()].sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
+}
+
+export const __liveClassesTest = { invalidateLiveClasses, NEAR_CLASS_DAYS };
 
 
 async function fetchClientCompleteInfo(clientId, session) {
@@ -7038,12 +7121,19 @@ export function autopayUnpaidBookingAllowed(clientInfo, classDate, today) {
   });
 }
 
-async function assertScheduleRelease(classItem, clientId, session) {
+// One client-info read per request: it costs 3 billed Mindbody calls and the
+// release check and the payment check both need it.
+function onceClientInfo(clientId, session) {
+  let pending = null;
+  return () => (pending ||= fetchClientCompleteInfo(clientId, session));
+}
+
+async function assertScheduleRelease(classItem, clientId, session, loadClientInfo = onceClientInfo(clientId, session)) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const starts = classItem.StartDateTime;
   if (isScheduleReleased(starts, false, today)) return;
   if (isScheduleReleased(starts, true, today)) {
-    const info = await fetchClientCompleteInfo(clientId, session);
+    const info = await loadClientInfo();
     if (info.activeMemberships?.length || info.upcomingMemberships?.length) return;
   }
   const error = httpError(403, "Next month’s schedule opens on the 18th for members and the 20th for everyone.");
@@ -7077,11 +7167,15 @@ async function assertAdvancedClassReady(classItem, clientId) {
 
 // Studio rule: one class per day per client, except Cave Stretch. Visits must be
 // the client's schedule for the class's studio date (includes past visits that day).
-async function assertNoSameDayConflict(visits, classItem, classId, classDate, token) {
+async function assertNoSameDayConflict(visits, classItem, classId, classDate, token, dayClasses = null) {
   const className = liveClassName(classItem);
   if (isStretchClassName(className)) return;
   const classNameById = new Map();
-  const unnamed = visits.some((visit) => Number(visit?.ClassId || visit?.Class?.Id) && !visitClassName(visit));
+  for (const item of dayClasses || []) classNameById.set(Number(item.Id), liveClassName(item));
+  const unnamed = visits.some((visit) => {
+    const id = Number(visit?.ClassId || visit?.Class?.Id);
+    return id && !visitClassName(visit) && !classNameById.has(id);
+  });
   if (unnamed) {
     try {
       const dayClasses = firstListByKey(await bookingRequest("/class/classes", {
@@ -7144,15 +7238,22 @@ async function bookClassOnce(session, clientId, classId, clientServiceId, classH
   }
 
 const lookupToken = await getMindbodyActionToken("Class availability");
+// Mindbody's /class/classes only searches today unless a date range is sent.
+// With the schedule's start time, read that whole studio day once: it finds
+// the class and names the client's other classes that day (one-class-per-day
+// rule). Without it, search the class ID over the 90-day range.
+const hintDate = /^\d{4}-\d{2}-\d{2}/.test(String(classHint?.startDateTime || "")) ? String(classHint.startDateTime).slice(0, 10) : "";
 let classData = await bookingRequest("/class/classes", {
   token: lookupToken,
-  params: {
-    "request.classIds": String(classId),
-    "request.schedulingWindow": "false"
-  }
+  params: hintDate
+    ? { "request.startDateTime": hintDate, "request.endDateTime": hintDate, "request.schedulingWindow": "false",
+        "request.hideCanceledClasses": "false", "request.limit": "200",
+        ...(classHint?.locationId ? { "request.locationIds": String(classHint.locationId) } : {}) }
+    : { "request.classIds": String(classId), ...classLookupDateRange(), "request.schedulingWindow": "false" }
 });
 
 let classes = firstListByKey(classData, "Classes");
+const lookedUpDay = hintDate ? classes : null;
 
 let classItem =
   classes.find((c) => Number(c.Id) === Number(classId)) ||
@@ -7160,36 +7261,18 @@ let classItem =
   null;
 
 if (!classItem && classHint?.startDateTime) {
-  const start = new Date(classHint.startDateTime);
-  const from = new Date(start);
-  const to = new Date(start);
-
-  from.setHours(0, 0, 0, 0);
-  to.setHours(23, 59, 59, 999);
-
-  const fallbackParams = {
-    "request.startDateTime": formatApiDate(from),
-    "request.endDateTime": formatApiDate(to),
-    "request.schedulingWindow": "false",
-    "request.limit": "200"
-  };
- 
-  if (classHint?.locationId) {
-    fallbackParams["request.locationIds"] = String(classHint.locationId);
-  }
-
+  // The hint's date was wrong (time zone edge): fall back to the class ID.
   const fallbackData = await bookingRequest("/class/classes", {
     token: lookupToken,
-    params: fallbackParams
+    params: { "request.classIds": String(classId), ...classLookupDateRange(), "request.schedulingWindow": "false" }
   });
-
   classes = firstListByKey(fallbackData, "Classes");
-
   classItem =
     classes.find((c) => Number(c.Id) === Number(classId)) ||
     classes.find((c) => Number(c.ClassId) === Number(classId)) ||
     null;
 }
+
 
 if (!classItem) {
   const err = httpError(404, "This class could not be found.");
@@ -7197,7 +7280,8 @@ if (!classItem) {
   throw err;
 }
 
-  await assertScheduleRelease(classItem, clientId, session);
+  const loadClientInfo = onceClientInfo(clientId, session);
+  await assertScheduleRelease(classItem, clientId, session, loadClientInfo);
 
   // Check the live provider, not a browser/cache flag. A retry after a lost
   // response should return the existing reservation without consuming a credit.
@@ -7220,7 +7304,8 @@ if (!classItem) {
     if (offset >= 2000) throw httpError(503, "We could not verify all your reservations. Please contact the studio.");
   }
   await assertAdvancedClassReady(classItem, clientId);
-  await assertNoSameDayConflict(sameDayVisits, classItem, classId, classDate, lookupToken);
+  const dayClasses = lookedUpDay && String(classItem.StartDateTime || "").slice(0, 10) === classDate ? lookedUpDay : null;
+  await assertNoSameDayConflict(sameDayVisits, classItem, classId, classDate, lookupToken, dayClasses);
 
   if (classItem.IsCanceled) {
     const err = httpError(400, "This class has been canceled.");
@@ -7250,7 +7335,7 @@ if (!classItem) {
   let unpaidAutopayBooking = false;
 
   if (!classIsFree) try {
-    const clientInfo = await fetchClientCompleteInfo(clientId, session);
+    const clientInfo = await loadClientInfo();
 
     if (!classIsFree && !clientInfo.hasUsablePricingOption) {
       const err = httpError(402, "You need an active class pack or membership before booking. Visit the Pricing page to get started.");
@@ -7288,7 +7373,7 @@ if (!classItem) {
     bookingBody.ClientServiceId = resolvedServiceId;
   }
 
-  liveClassesCache.expiresAt = 0;
+  invalidateLiveClasses();
 
   return bookingRequest("/class/addclienttoclass", {
     method: "POST",
@@ -7357,6 +7442,24 @@ function parseScheduleDate(value) {
 
 // Date range for looking up one class by ID: yesterday through 90 days ahead in
 // studio time (Mindbody defaults both dates to today when they are omitted).
+export async function assertOwnWaitlistEntry(clientId, waitlistEntryId, token, request = bookingRequest) {
+  const { "request.startDateTime": startDate, "request.endDateTime": endDate } = classLookupDateRange();
+  let data;
+  try {
+    data = await request("/class/waitlistentries", {
+      token,
+      params: { "request.clientIds": [clientId], "request.startDate": startDate, "request.endDate": endDate, "request.limit": "200" }
+    });
+  } catch (error) {
+    throw httpError(503, "We couldn’t check your waitlist spot. Please try again in a moment.");
+  }
+  const entries = [...firstListByKey(data, "WaitlistEntries"), ...firstListByKey(data, "WaitListEntries")];
+  const own = entries.some((entry) =>
+    Number(entry.Id || entry.WaitlistEntryId || entry.WaitListEntryId) === Number(waitlistEntryId) &&
+    String(entry.ClientId || entry.Client?.Id || "") === String(clientId));
+  if (!own) throw httpError(403, "This waitlist spot isn’t on your account.");
+}
+
 function classLookupDateRange(now = new Date()) {
   const studioToday = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   const base = new Date(`${studioToday}T00:00:00Z`);
@@ -8019,6 +8122,7 @@ async function bookingRequest(path, { method = "GET", body, params, token, consu
   }
 
   const url = new URL(`${BASE_URL}${path}`);
+  recordMindbodyCall(path);
 
 if (params) {
   for (const [key, value] of Object.entries(params)) {

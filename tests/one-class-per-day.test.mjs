@@ -34,12 +34,15 @@ const CLASSES = [
   classOf(3, "Cave Stretch ", "19:35"),
   classOf(4, "Cave Power Hour", "18:00", { TotalBooked: 10 })
 ];
-let visits = [], posts = 0, lastBody = null, classLookups = 0;
+let visits = [], posts = 0, lastBody = null, classLookups = 0, allClassReads = 0;
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(input), body = options.body ? JSON.parse(options.body) : {};
   if (url.pathname.endsWith("/class/classes")) {
     const ids = url.searchParams.get("request.classIds");
+    allClassReads++;
     if (!ids) classLookups++;
+    const from = url.searchParams.get("request.startDateTime");
+    if (!ids && from && from !== day) return Response.json({ Classes: [] });
     return Response.json({ Classes: ids ? CLASSES.filter((c) => String(c.Id) === ids) : CLASSES });
   }
   if (url.pathname.endsWith("/client/clientschedule")) return Response.json({ Visits: visits });
@@ -71,7 +74,7 @@ async function request(body, path = "/api/mindbody/book-class") {
   return { status: res.statusCode, body: JSON.parse(output) };
 }
 const booked = (ClassId, Name, time, extra = {}) => ({ Id: 900 + ClassId, ClassId, Name, StartDateTime: `${day}T${time}:00`, VisitStatus: "Booked", ...extra });
-function reset(v = []) { visits = v; posts = 0; lastBody = null; classLookups = 0; }
+function reset(v = []) { visits = v; posts = 0; lastBody = null; classLookups = 0; allClassReads = 0; }
 
 test("rule helpers: Stretch is exempt, cancelled and waitlisted visits do not count", () => {
   assert.equal(isStretchClassName("Cave Stretch "), true);
@@ -131,6 +134,22 @@ test("booking endpoint enforces one class per day except Stretch", async (t) => 
     assert.equal(blocked.status, 409);
     assert.match(blocked.body.message, /Cave Signature at 6:00 AM/);
     assert.equal(posts, 0);
+  });
+  await t.test("with the schedule's start time, one class read finds the class and names the day", async () => {
+    reset([{ Id: 9, ClassId: 1, VisitStatus: "Booked", StartDateTime: `${day}T06:00:00` }]);
+    const blocked = await request({ classId: 2, startDateTime: `${day}T10:00:00` });
+    assert.equal(blocked.status, 409);
+    assert.match(blocked.body.message, /Cave Signature at 6:00 AM/);
+    assert.equal(allClassReads, 1);
+    reset([]);
+    assert.equal((await request({ classId: 2, startDateTime: `${day}T10:00:00` })).status, 200);
+    assert.equal(allClassReads, 1);
+    assert.equal(posts, 1);
+  });
+  await t.test("a wrong start date falls back to the class ID", async () => {
+    reset([]);
+    assert.equal((await request({ classId: 2, startDateTime: "2020-01-01T10:00:00" })).status, 200);
+    assert.equal(allClassReads, 2);
   });
   await t.test("rebooking the same class still returns already booked", async () => {
     reset([booked(1, "Cave Signature", "06:00")]);
