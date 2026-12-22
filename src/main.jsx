@@ -12,6 +12,7 @@ import dropInSquare from "../assets/category-drop-in-square.png";
 import caveAppHome from "../assets/cave-app-home-current.jpg";
 import { ClassTypes, PrenatalPostnatal } from "./MethodPages.jsx";
 import CaveMethod from "./CaveMethod.jsx";
+import { ADVANCED_CLASS_LABEL, ADVANCED_CLASS_LOCKED, isAdvancedClassName } from "./advancedClass.js";
 import { isTwoWeekUnlimitedIntro, selectNewClientIntro } from "./newClientOffer.js";
 import { waitlistAvailability } from "./waitlist.js";
 import { createBookingGuard } from "./bookingGuard";
@@ -5439,6 +5440,14 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
   const [reservationPending, setReservationPending] = useState(false);
   const [guestBookingClass, setGuestBookingClass] = useState(null);
   const [cancelConfirm, setCancelConfirm] = useState(null);
+  // Set when the server refuses an advanced class: { className, message }.
+  const [advancedNotice, setAdvancedNotice] = useState(null);
+  useEffect(() => {
+    if (!advancedNotice) return undefined;
+    const onKeyDown = (event) => { if (event.key === "Escape") setAdvancedNotice(null); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [advancedNotice]);
   // Escape closes the cancel confirmation.
   useEffect(() => {
     if (!cancelConfirm) return undefined;
@@ -5649,6 +5658,14 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     }
   };
 
+  // Shows the advanced-class pop-up for a refused booking or waitlist request.
+  const showAdvancedNotice = (error, classItem) => {
+    if (error.data?.code !== ADVANCED_CLASS_LOCKED) return false;
+    setBookingState({ classId: null, operation: "", type: "", message: "" });
+    setAdvancedNotice({ className: String(classItem.className || "").trim(), message: error.data.message });
+    return true;
+  };
+
 const bookClass = async (classItem) => {
   const classId = Number(classItem.classId || classItem.id);
 
@@ -5695,6 +5712,7 @@ if (
       setBookingState({ classId, operation: "book", type: "success", message: result.data?.alreadyBooked ? "You are already booked for this class." : "Booked! Check your account for confirmation." });
     } catch (error) {
       if (error.loginUrl) { window.location.href = error.loginUrl; return; }
+      if (showAdvancedNotice(error, classItem)) return;
       setBookingState({
         classId,
         operation: "book",
@@ -5762,6 +5780,7 @@ if (
       refreshAll();
     } catch (error) {
       if (error.loginUrl) { window.location.href = error.loginUrl; return; }
+      if (showAdvancedNotice(error, classItem)) return;
       setBookingState({ classId, operation: "waitlist", type: "error", message: error.data?.message || error.message || "Could not join waitlist." });
     }
   };
@@ -6229,6 +6248,7 @@ if (isDataLoading) {
               <div>
                 <span>Class</span>
                 <strong>{classItem.className}</strong>
+                {isAdvancedClassName(classItem.className) ? <em className="schedule-advanced-label">{ADVANCED_CLASS_LABEL}</em> : null}
               </div>
               <div>
                 <span>Instructor</span>
@@ -6270,6 +6290,27 @@ if (isDataLoading) {
           );
         })}
       </div>
+      {advancedNotice ? (
+        <div className="guest-modal-overlay" role="alertdialog" aria-modal="true" aria-labelledby="advanced-class-title" aria-describedby="advanced-class-message">
+          <button className="guest-modal-backdrop" type="button" onClick={() => setAdvancedNotice(null)} aria-label="Close message" tabIndex={-1} />
+          <div className="guest-modal cancel-confirm-modal">
+            <div className="guest-modal-header">
+              <div>
+                <p className="guest-modal-eyebrow">Advanced class</p>
+                <h3 id="advanced-class-title">{advancedNotice.className}</h3>
+              </div>
+              <button className="cart-close" type="button" onClick={() => setAdvancedNotice(null)} aria-label="Close">
+                <X size={20} strokeWidth={1.7} />
+              </button>
+            </div>
+            <p className="advanced-class-message" id="advanced-class-message">{advancedNotice.message}</p>
+            <div className="cancel-confirm-actions">
+              <button className="pill-button black" type="button" onClick={() => setAdvancedNotice(null)} autoFocus>Got it</button>
+              <a className="pill-button" href="/class-types">See class types</a>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {cancelConfirm && cancelCopy ? (
         <div className="guest-modal-overlay cancel-confirm-overlay" role="alertdialog" aria-modal="true" aria-labelledby="cancel-confirm-title" aria-describedby="cancel-confirm-question">
           <button className="guest-modal-backdrop" type="button" onClick={closeCancelConfirm} aria-label="Close confirmation" tabIndex={-1} />

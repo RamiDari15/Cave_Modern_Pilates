@@ -14,7 +14,7 @@ test("guest passes work for Yalla Move x Cave", () => {
 });
 
 test("guest passes still work for regular classes", () => {
-  for (const name of ["Cave Signature", "Cave Stretch ", "Ass & Abs", "Cave Power Hour", "Cave Intro", "", undefined]) {
+  for (const name of ["Cave Signature", "Cave Stretch ", "Ass & Abs", "Cave Intro", "", undefined]) {
     assert.equal(isGuestPassRestrictedClass(name), false, String(name));
   }
 });
@@ -28,6 +28,7 @@ test("Book Guest explains why a guest can't be booked", () => {
   assert.equal(guestBookingBlockReason({ eligibility: pass(), className: "Yalla move x Cave signature ", isFull: false }), null);
   assert.match(guestBookingBlockReason({ eligibility: pass(), className: "Cave Signature", isFull: true }), /class is full/);
   assert.match(guestBookingBlockReason({ eligibility: pass(), className: "Cave Intensified ", isFull: false }), /can’t be used for Cave Intensified\./);
+  assert.match(guestBookingBlockReason({ eligibility: pass(), className: "Cave Power Hour", isFull: false }), /can’t be used for Cave Power Hour\./);
   assert.match(
     guestBookingBlockReason({ eligibility: pass({ available: false, status: "used", booking: { classId: 1 } }), className: "Cave Signature" }),
     /already used your December guest pass\. Your next one is available Jan 1\./
@@ -40,8 +41,9 @@ test("Book Guest explains why a guest can't be booked", () => {
   assert.match(guestBookingBlockReason({ eligibility: pass({ eligible: false, available: false, status: "ineligible" }), isFull: true }), /unlimited memberships/);
 });
 
-test("guest passes stay blocked for Cave Intensified and Latin Night", () => {
+test("guest passes stay blocked for Cave Intensified, Power Hour and Latin Night", () => {
   assert.equal(isGuestPassRestrictedClass("Cave Intensified "), true);
+  assert.equal(isGuestPassRestrictedClass("Cave Power Hour"), true);
   assert.equal(isGuestPassRestrictedClass("Latin Night"), true);
 });
 
@@ -143,8 +145,8 @@ test("book-guest endpoint with a synthetic Mindbody", async (t) => {
     assert.ok(rpcCalls.includes("complete_monthly_guest_pass"), rpcCalls.join(","));
   });
 
-  await t.test("Cave Intensified still refuses guest passes before booking anything", async () => {
-    className = "Cave Intensified "; bookings = []; rpcCalls = [];
+  for (const advanced of ["Cave Intensified ", "Cave Power Hour"]) await t.test(`${advanced.trim()} refuses guest passes before booking anything`, async () => {
+    className = advanced; bookings = []; rpcCalls = [];
     const result = await bookGuest();
     assert.equal(result.status, 403, JSON.stringify(result.body));
     assert.match(result.body.message, /specialty class/);
