@@ -14,13 +14,14 @@ test("guest passes work for Yalla Move x Cave", () => {
 });
 
 test("guest passes still work for regular classes", () => {
-  for (const name of ["Cave Signature", "Cave Stretch ", "Ass & Abs", "Cave Power Hour", "Cave Intro", "", undefined]) {
+  for (const name of ["Cave Signature", "Cave Stretch ", "Ass & Abs", "Cave Intro", "", undefined]) {
     assert.equal(isGuestPassRestrictedClass(name), false, String(name));
   }
 });
 
-test("guest passes stay blocked for Cave Intensified and Latin Night", () => {
+test("guest passes stay blocked for Cave Intensified, Power Hour and Latin Night", () => {
   assert.equal(isGuestPassRestrictedClass("Cave Intensified "), true);
+  assert.equal(isGuestPassRestrictedClass("Cave Power Hour"), true);
   assert.equal(isGuestPassRestrictedClass("Latin Night"), true);
 });
 
@@ -108,8 +109,8 @@ test("book-guest endpoint with a synthetic Mindbody", async (t) => {
     assert.ok(rpcCalls.includes("complete_monthly_guest_pass"), rpcCalls.join(","));
   });
 
-  await t.test("Cave Intensified still refuses guest passes before booking anything", async () => {
-    className = "Cave Intensified "; bookings = []; rpcCalls = [];
+  for (const advanced of ["Cave Intensified ", "Cave Power Hour"]) await t.test(`${advanced.trim()} refuses guest passes before booking anything`, async () => {
+    className = advanced; bookings = []; rpcCalls = [];
     const result = await bookGuest();
     assert.equal(result.status, 403, JSON.stringify(result.body));
     assert.match(result.body.message, /specialty class/);

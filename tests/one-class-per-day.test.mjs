@@ -43,6 +43,8 @@ globalThis.fetch = async (input, options = {}) => {
     return Response.json({ Classes: ids ? CLASSES.filter((c) => String(c.Id) === ids) : CLASSES });
   }
   if (url.pathname.endsWith("/client/clientschedule")) return Response.json({ Visits: visits });
+  // Enough finished classes that the advanced-class rule never applies here.
+  if (url.pathname.endsWith("/client/clientvisits")) return Response.json({ Visits: Array.from({ length: 10 }, (_, i) => ({ Id: 100 + i, ClassId: 100 + i, StartDateTime: `2026-01-${10 + i}T10:00:00` })) });
   if (url.pathname.endsWith("/class/waitlistentries")) return Response.json({ WaitlistEntries: [] });
   if (url.pathname.endsWith("/client/clientcompleteinfo")) return Response.json({ Client: { Id: "42" }, ClientMemberships: [] });
   if (url.pathname.endsWith("/client/clientservices")) return Response.json({ ClientServices: [{ Id: 10, Name: "10 Class Pack", Remaining: 10, ActiveDate: "2020-01-01", ExpirationDate: "2099-12-31" }] });
