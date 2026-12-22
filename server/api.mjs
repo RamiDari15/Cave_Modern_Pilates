@@ -1599,6 +1599,10 @@ return true;
 
   try {
     const staffToken = await getMindbodyActionToken("Remove waitlist");
+    const clientId = await resolveSessionClientId(session);
+    if (!clientId) throw httpError(400, "We could not match your login to a studio account. Please sign out and try again.");
+    // Only the signed-in client's own waitlist spot can be removed.
+    await assertOwnWaitlistEntry(clientId, waitlistEntryId, staffToken);
 
     const result = await bookingRequest("/class/removefromwaitlist", {
       method: "POST",
@@ -7438,6 +7442,24 @@ function parseScheduleDate(value) {
 
 // Date range for looking up one class by ID: yesterday through 90 days ahead in
 // studio time (Mindbody defaults both dates to today when they are omitted).
+export async function assertOwnWaitlistEntry(clientId, waitlistEntryId, token, request = bookingRequest) {
+  const { "request.startDateTime": startDate, "request.endDateTime": endDate } = classLookupDateRange();
+  let data;
+  try {
+    data = await request("/class/waitlistentries", {
+      token,
+      params: { "request.clientIds": [clientId], "request.startDate": startDate, "request.endDate": endDate, "request.limit": "200" }
+    });
+  } catch (error) {
+    throw httpError(503, "We couldn’t check your waitlist spot. Please try again in a moment.");
+  }
+  const entries = [...firstListByKey(data, "WaitlistEntries"), ...firstListByKey(data, "WaitListEntries")];
+  const own = entries.some((entry) =>
+    Number(entry.Id || entry.WaitlistEntryId || entry.WaitListEntryId) === Number(waitlistEntryId) &&
+    String(entry.ClientId || entry.Client?.Id || "") === String(clientId));
+  if (!own) throw httpError(403, "This waitlist spot isn’t on your account.");
+}
+
 function classLookupDateRange(now = new Date()) {
   const studioToday = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
   const base = new Date(`${studioToday}T00:00:00Z`);
