@@ -1420,6 +1420,9 @@ function HomePage({ memberships, store, bookingUrl, introOffer }) {
   );
 }
 
+// Public class list, cached for a minute on Vercel's CDN (no session read).
+const PUBLIC_CLASSES_URL = "/api/mindbody/classes?scope=public";
+
 function useScheduleClock() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -1441,7 +1444,7 @@ function ComingUp() {
   const [classes, setClasses] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/mindbody/classes", { cache: "no-store", signal: controller.signal })
+    fetch(PUBLIC_CLASSES_URL, { cache: "no-store", signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
       .then(result => {
         if (!controller.signal.aborted) setClasses(result?.ok && Array.isArray(result.data?.classes)
@@ -5463,14 +5466,19 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
   const focusedClassId = new URLSearchParams(window.location.search).get("focusClass");
   const focusedClassScrolled = useRef(false);
 
-  // Load live classes on mount
+  // Load live classes on mount. Visitors get the CDN-shared public list;
+  // once a client is signed in, the personal list (members see next month's
+  // classes early) replaces it.
+  const liveClassesLoadedRef = useRef(false);
   useEffect(() => {
     let cancelled = false;
-    setLiveLoading(true);
-    fetch("/api/mindbody/classes", { cache: "no-store", credentials: "include" })
+    if (!liveClassesLoadedRef.current) setLiveLoading(true);
+    const classesUrl = clientSession?.signedIn ? "/api/mindbody/classes" : PUBLIC_CLASSES_URL;
+    fetch(classesUrl, { cache: "no-store", credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!cancelled && data?.ok && Array.isArray(data.data?.classes)) {
+          liveClassesLoadedRef.current = true;
           setLiveClasses(data.data.classes.map(normalizeLiveClassForDisplay));
           return true;
         }
@@ -5478,7 +5486,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
       })
       .catch(() => false)
       .then(async (loaded) => {
-        if (loaded || cancelled) return;
+        if (loaded || cancelled || liveClassesLoadedRef.current) return;
         const fresh = await fetch("/api/studio-cache?fresh=schedule", { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null)).catch(() => null);
         const rows = normalizeStudioCache(fresh || {}).schedule;
@@ -5486,7 +5494,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
       })
       .finally(() => { if (!cancelled) setLiveLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [clientSession?.signedIn]);
 
   // Load client schedule + eligibility when signed in
   useEffect(() => {
