@@ -18,6 +18,7 @@ import { isBlackFridaySaleActive, isBlackFridayServiceReady, isBlackFridayOffer,
 import { cartPurchaseEvents, buildMetaEvent, recordConversion } from "./adConversions.mjs";
 import { supportedMembershipQuote, membershipQuoteMatches, normalizeMindbodyContract } from "./contract-catalog.mjs";
 import { clientCompletedClassCount, clientMilestones, handleFrontDeskRequest, hasFrontDeskSession } from "./frontDesk.mjs";
+import { handleAdvancedLabelRequest } from "./advancedLabel.mjs";
 import { handleLeaderboardRequest } from "./leaderboard.mjs";
 
 function confirmedPurchaseTotal(result) {
@@ -425,6 +426,10 @@ export async function handleApiRequest(request, response) {
 
     if (path.startsWith("/api/front-desk/") && await handleFrontDeskRequest(request, response, url, frontDeskDependencies())) {
       return true;
+    }
+
+    if (path === "/api/cron/advanced-label") {
+      return await handleAdvancedLabelRequest(request, response, frontDeskDependencies());
     }
 
     if (path === "/api/auth/status") {
