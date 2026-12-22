@@ -1005,7 +1005,7 @@ return true;
             try {
               const clientId = await resolveSessionClientId(session);
               const info = clientId ? await fetchClientCompleteInfo(clientId, session) : null;
-              member = Boolean(info?.activeMemberships?.length);
+              member = Boolean(info?.activeMemberships?.length || info?.upcomingMemberships?.length);
             } catch (error) {
               console.error("[schedule] member early access check failed:", error?.status || "", error?.message || error);
             }
@@ -6745,6 +6745,21 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
   );
 });
 
+  // A purchased membership whose start date is still ahead (front desk moved
+  // the start, or bought ahead). Mindbody can mark the client Inactive until
+  // it starts, so the client-level status is not applied here. It only covers
+  // classes on or after its start date (see resolveClassPayment).
+  const getStart = (item) => String(item.StartDate || item.ActiveDate || item.StartDateTime || item.startDate || "").slice(0, 10);
+  const upcomingMemberships = dedupeByNameKeepLatest(rawMemberships).filter((membership) => {
+    const name = nameKey(membership);
+    const start = getStart(membership);
+    return Boolean(name) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(start) && start > today &&
+      !hasInactiveStatus(membership) &&
+      !hasExpiredDate(membership) &&
+      /unlimited|founding members|membership|members|contract|agreement|\d+\s*months?/i.test(name);
+  });
+
   const hasUnlimitedMembershipRecord = rawMemberships.some((membership) =>
     /unlimited|founding members/i.test(nameKey(membership))
   );
@@ -6787,6 +6802,40 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
 
     return !Number.isFinite(remainingNumber) || remainingNumber > 0;
   });
+
+  const toMembershipSummary = (membership) => ({
+      id: membership.Id || membership.ContractId || membership.ClientContractId || membership.id,
+      name:
+        membership.Name ||
+        membership.ContractName ||
+        membership.MembershipName ||
+        membership.AgreementName ||
+        membership.name ||
+        "Membership",
+      status:
+        membership.MembershipStatus ||
+        membership.Status ||
+        membership.ContractStatus ||
+        membership.status ||
+        "",
+      remaining: normalizeRemaining(membership),
+      startDate: getStart(membership),
+      expirationDate:
+        membership.ExpirationDate ||
+        membership.Expires ||
+        membership.ExpiryDate ||
+        membership.EndDate ||
+        membership.EndDateTime ||
+        membership.expirationDate ||
+        "",
+      // Autopay details decide whether a member may reserve a class that
+      // falls after the current pass, before the next autopay creates the
+      // next pass (see autopayUnpaidBookingAllowed).
+      autopayStatus: String(membership.AutopayStatus || membership.autopayStatus || ""),
+      upcomingAutopayDates: (Array.isArray(membership.UpcomingAutopayEvents) ? membership.UpcomingAutopayEvents : [])
+        .map((event) => String(event?.ScheduleDate || "").slice(0, 10))
+        .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+    });
 
   // A monthly guest pass is only valid for the guest-booking route. It must
   // never qualify the member for a normal class booking by itself.
@@ -6832,40 +6881,11 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
         ""
     })),
 
-    activeMemberships: activeMemberships.map((membership) => ({
-      id: membership.Id || membership.ContractId || membership.ClientContractId || membership.id,
-      name:
-        membership.Name ||
-        membership.ContractName ||
-        membership.MembershipName ||
-        membership.AgreementName ||
-        membership.name ||
-        "Membership",
-      status:
-        membership.MembershipStatus ||
-        membership.Status ||
-        membership.ContractStatus ||
-        membership.status ||
-        "",
-      remaining: normalizeRemaining(membership),
-      expirationDate:
-        membership.ExpirationDate ||
-        membership.Expires ||
-        membership.ExpiryDate ||
-        membership.EndDate ||
-        membership.EndDateTime ||
-        membership.expirationDate ||
-        "",
-      // Autopay details decide whether a member may reserve a class that
-      // falls after the current pass, before the next autopay creates the
-      // next pass (see autopayUnpaidBookingAllowed).
-      autopayStatus: String(membership.AutopayStatus || membership.autopayStatus || ""),
-      upcomingAutopayDates: (Array.isArray(membership.UpcomingAutopayEvents) ? membership.UpcomingAutopayEvents : [])
-        .map((event) => String(event?.ScheduleDate || "").slice(0, 10))
-        .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
-    })),
+    activeMemberships: activeMemberships.map(toMembershipSummary),
 
-    hasUsablePricingOption: bookableServices.length > 0 || activeMemberships.length > 0,
+    upcomingMemberships: upcomingMemberships.map(toMembershipSummary),
+
+    hasUsablePricingOption: bookableServices.length > 0 || activeMemberships.length > 0 || upcomingMemberships.length > 0,
 
     defaultClientServiceId: bookableServices.length
       ? bookableServices[0].Id || bookableServices[0].ClientServiceId || bookableServices[0].id
@@ -6917,13 +6937,32 @@ export function resolveClassPayment(clientInfo, classDate, requestedServiceId, t
     return { clientServiceId: null, unpaidAutopay: true };
   }
 
+  const startsBy = (membership) => { const start = isoDay(membership?.startDate); return !start || !day || start <= day; };
+  const runsThrough = (membership) => { const ends = isoDay(membership?.expirationDate); return !ends || !day || ends >= day; };
+
+  // A purchased membership that starts later covers classes on or after its
+  // start date (Rami, 2026-12-22). Its first pass only exists once it starts,
+  // so the class is reserved unpaid and paid when the membership begins.
+  if (day && day > String(today || "") && (clientInfo?.upcomingMemberships || []).some((membership) =>
+    isoDay(membership?.startDate) && startsBy(membership) && runsThrough(membership))) {
+    return { clientServiceId: null, unpaidAutopay: true };
+  }
+
   // A member with an active contract but no credit listed at all: leave the
   // choice to Mindbody with payment required (it refuses if nothing is valid).
-  if (!services.length && (clientInfo?.activeMemberships || []).some((membership) => {
-    const ends = isoDay(membership?.expirationDate);
-    return !ends || !day || ends >= day;
-  })) {
+  if (!services.length && (clientInfo?.activeMemberships || []).some((membership) =>
+    startsBy(membership) && runsThrough(membership))) {
     return { clientServiceId: null, unpaidAutopay: false };
+  }
+
+  const laterStart = [...(clientInfo?.upcomingMemberships || []), ...(clientInfo?.activeMemberships || [])]
+    .map((membership) => isoDay(membership?.startDate))
+    .filter((start) => start && day && start > day)
+    .sort()[0];
+  if (laterStart) {
+    const err = httpError(402, `Your membership starts on ${formatPassEndDate(laterStart)}. You can book classes from that date.`);
+    err.bookingCode = "NO_VALID_SERVICE";
+    throw err;
   }
 
   const lastEnd = services.map((service) => isoDay(service.expirationDate)).filter(Boolean).sort().pop();
@@ -6961,6 +7000,8 @@ export function autopayUnpaidBookingAllowed(clientInfo, classDate, today) {
   return (clientInfo?.activeMemberships || []).some((membership) => {
     const contractEnds = String(membership?.expirationDate || "").slice(0, 10);
     if (/^\d{4}-\d{2}-\d{2}$/.test(contractEnds) && contractEnds < classDate) return false;
+    const contractStarts = String(membership?.startDate || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(contractStarts) && contractStarts > classDate) return false;
     return /^active$/i.test(String(membership?.autopayStatus || "").trim()) &&
       (membership.upcomingAutopayDates || []).some((date) => date >= today && date <= classDate);
   });
@@ -6972,7 +7013,7 @@ async function assertScheduleRelease(classItem, clientId, session) {
   if (isScheduleReleased(starts, false, today)) return;
   if (isScheduleReleased(starts, true, today)) {
     const info = await fetchClientCompleteInfo(clientId, session);
-    if (info.activeMemberships?.length) return;
+    if (info.activeMemberships?.length || info.upcomingMemberships?.length) return;
   }
   const error = httpError(403, "Next month’s schedule opens on the 18th for members and the 20th for everyone.");
   error.bookingCode = "SCHEDULE_NOT_RELEASED";
