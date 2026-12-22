@@ -2,6 +2,13 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## App class lookup audit — 2026-12-06
+- Owner: Codex; isolated branch codex/class-id-date-ranges. No merge or production deployment in this task.
+- App uses the shared API, so PR #33 covers both app waitlist entry paths. No native runtime change needed.
+- Added the existing Chicago yesterday-through-90-days helper to initial member and guest booking lookups. Cancellation does not re-read /class/classes. Existing fallback and business rules unchanged.
+- Verification: 257 server tests passed. Actual app handler against merged PR #33 server and mocked Mindbody: future +6 days, today, waitlist 5/5, canceled class passed, plus 19 existing app booking checks. No real bookings, charges, guest invitations or live waitlist writes.
+- App handoff: keep using the shared API; no duplicate Mindbody class lookup/scoring. No app build required. Shared follow-up is not deployed until reviewed/merged.
+
 ## Coordination
 - Active task: block bookings after credits expire (claude/project-thread-2i5szm), PR open, waiting on Rami. Also: allow guest passes in Yalla Move (claude/project-thread-b17ghz), PR open, waiting on Rami. Also: one class per day except Cave Stretch (claude/project-thread-ewdoxr), PR #42 open, waiting on Rami. Also: no-login checkout for the $65 intro on /newbie (claude/project-thread-yoxe0r), PR open, waiting on Rami's review. Also: cut Mindbody API calls (claude/project-thread-aqnqje), PR open, waiting on Rami's review. Also: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
 - Release owner: none; claim and coordinate ownership before the next release.
