@@ -8,7 +8,7 @@ function setup(refresh) {
  let time=0, tick, cleared=false;
  window.setInterval=(fn,ms)=>{assert.equal(ms,180000);tick=fn;return 1;};
  window.clearInterval=()=>{cleared=true;};
- const stop=watchGuestPassRenewal({window,document,refresh,now:()=>new Date(time)});
+ const stop=watchGuestPassRenewal({window,document,refresh,now:()=>new Date(time),intervalMs:180000});
  return {window,document,stop,tick:()=>tick(),advance:ms=>{time+=ms;},cleared:()=>cleared};
 }
 test('refreshes current-month membership once per three minutes, not on every focus event',async()=>{
@@ -39,4 +39,9 @@ test('failures back off instead of retrying continuously and success resets the 
  env.advance(540000);env.tick();await flush();assert.equal(calls,2);
  env.advance(180000);env.tick();await flush();assert.equal(calls,3);
  env.advance(180000);env.tick();await flush();assert.equal(calls,4);env.stop();
+});
+test('defaults to one check per 15 minutes',()=>{
+ const window=new EventTarget(),document=new EventTarget();document.visibilityState='visible';let seen;
+ window.setInterval=(fn,ms)=>{seen=ms;return 1;};window.clearInterval=()=>{};
+ watchGuestPassRenewal({window,document,refresh:async()=>{}})();assert.equal(seen,15*60*1000);
 });

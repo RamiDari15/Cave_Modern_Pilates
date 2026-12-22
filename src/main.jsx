@@ -25,6 +25,7 @@ import { NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
 import { getGuestPassPeriod, guestBookingBlockReason } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
+import { isMemberEarlyReleaseWindow } from "./scheduleRelease.js";
 import { BLACK_FRIDAY_WINDOW, isBlackFridayOffer, isBlackFridaySaleActive, isBlackFridayVisible, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible, isOctoberBuyThreeGetOnePackage, withoutOctoberBuyThreeGetOnePackage } from "./promotionWindows";
 import {
   getCaveUpdatesPreferences,
@@ -1420,6 +1421,17 @@ function HomePage({ memberships, store, bookingUrl, introOffer }) {
   );
 }
 
+// Public class list, cached for two minutes on Vercel's CDN (no session read).
+const PUBLIC_CLASSES_URL = "/api/mindbody/classes?scope=public";
+
+// Signed-in clients only need the personal (uncached) list on the 18th and
+// 19th, when members already see next month's classes; otherwise it is the
+// same as the public list.
+function classesUrlFor(clientSession) {
+  const studioDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return clientSession?.signedIn && isMemberEarlyReleaseWindow(studioDate) ? "/api/mindbody/classes" : PUBLIC_CLASSES_URL;
+}
+
 function useScheduleClock() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -1441,7 +1453,7 @@ function ComingUp() {
   const [classes, setClasses] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/mindbody/classes", { cache: "no-store", signal: controller.signal })
+    fetch(PUBLIC_CLASSES_URL, { cache: "no-store", signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
       .then(result => {
         if (!controller.signal.aborted) setClasses(result?.ok && Array.isArray(result.data?.classes)
@@ -2567,7 +2579,8 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
       return () => { mounted = false; };
     }
 
-    apiRequest("/api/client/dashboard")
+    // Only contracts are needed here: skip the schedule and reward reads.
+    apiRequest("/api/client/dashboard?schedule=0&rewards=0")
       .then((data) => {
         if (mounted) setActiveMemberships(Array.isArray(data?.contracts) ? data.contracts : []);
       })
@@ -4309,14 +4322,17 @@ function useMonthlyGuestPassRefresh(clientSession, benefit, refresh) {
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
 
+  // Only members who have the monthly guest pass need it kept fresh; everyone
+  // else gets the current state on page load and after each booking action.
+  const eligible = benefit?.eligible === true;
   useEffect(() => {
-    if (!clientSession?.signedIn) return;
+    if (!clientSession?.signedIn || !eligible) return;
     return watchGuestPassRenewal({
       window,
       document,
       refresh: (isActive) => refreshRef.current(isActive)
     });
-  }, [clientSession?.signedIn, clientSession?.clientId]);
+  }, [clientSession?.signedIn, clientSession?.clientId, eligible]);
 }
 
 function AccountPage({ clientSession, setClientSession, bookingUrl, isSessionLoading }) {
@@ -4367,11 +4383,17 @@ function AccountPage({ clientSession, setClientSession, bookingUrl, isSessionLoa
         if (isMounted) setMilestones({ status: "error", data: null });
       });
 
+    // The page shows /api/client/schedule's visits, so the dashboard skips
+    // its own schedule read; if that call fails, the full dashboard is the
+    // fallback, as before.
     Promise.all([
       apiRequest("/api/account/me").catch(() => null),
-      apiRequest("/api/client/dashboard").catch(() => null),
+      apiRequest("/api/client/dashboard?schedule=0").catch(() => null),
       apiRequest("/api/client/schedule").catch(() => null)
-    ]).then(([acct, dash, reconciledSchedule]) => {
+    ]).then(async ([acct, dashWithoutSchedule, reconciledSchedule]) => {
+      const dash = Array.isArray(reconciledSchedule?.data?.visits) || !dashWithoutSchedule
+        ? dashWithoutSchedule
+        : await apiRequest("/api/client/dashboard").catch(() => dashWithoutSchedule);
       if (!isMounted) return;
       if (acct?.data) setAccountData(acct.data);
       if (dash) {
@@ -5463,14 +5485,19 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
   const focusedClassId = new URLSearchParams(window.location.search).get("focusClass");
   const focusedClassScrolled = useRef(false);
 
-  // Load live classes on mount
+  // Load live classes on mount. Visitors get the CDN-shared public list;
+  // once a client is signed in, the personal list (members see next month's
+  // classes early) replaces it.
+  const liveClassesLoadedRef = useRef(false);
+  const classesUrl = classesUrlFor(clientSession);
   useEffect(() => {
     let cancelled = false;
-    setLiveLoading(true);
-    fetch("/api/mindbody/classes", { cache: "no-store", credentials: "include" })
+    if (!liveClassesLoadedRef.current) setLiveLoading(true);
+    fetch(classesUrl, { cache: "no-store", credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!cancelled && data?.ok && Array.isArray(data.data?.classes)) {
+          liveClassesLoadedRef.current = true;
           setLiveClasses(data.data.classes.map(normalizeLiveClassForDisplay));
           return true;
         }
@@ -5478,7 +5505,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
       })
       .catch(() => false)
       .then(async (loaded) => {
-        if (loaded || cancelled) return;
+        if (loaded || cancelled || liveClassesLoadedRef.current) return;
         const fresh = await fetch("/api/studio-cache?fresh=schedule", { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null)).catch(() => null);
         const rows = normalizeStudioCache(fresh || {}).schedule;
@@ -5486,7 +5513,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
       })
       .finally(() => { if (!cancelled) setLiveLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [classesUrl]);
 
   // Load client schedule + eligibility when signed in
   useEffect(() => {
@@ -5618,8 +5645,8 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
   };
 
   const refreshAll = () => {
-    // Bust classes cache and reload
-    fetch("/api/mindbody/classes", { cache: "no-store", credentials: "include" })
+    // Reload classes (spots) after a booking action
+    fetch(classesUrlFor(clientSession), { cache: "no-store", credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.ok && Array.isArray(data.data?.classes)) {

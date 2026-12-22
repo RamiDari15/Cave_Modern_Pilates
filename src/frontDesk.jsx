@@ -71,6 +71,7 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const error = new Error(data?.message || "Something went wrong.");
     error.status = response.status;
+    error.paused = data?.code === "FRONT_DESK_PAUSED";
     throw error;
   }
 
@@ -289,6 +290,8 @@ function Dashboard({ onSignedOut }) {
           if (Date.now() - loadedAtRef.current >= AUTO_REFRESH_MS) loadRef.current();
         } catch (err) {
           if (err.status === 401) return onSignedOut();
+          // Switched off on the server: stop the auto sync for this page.
+          if (err.paused) { if (!cancelled) setSync((current) => ({ ...(current || {}), error: err.message })); return; }
           if (!cancelled) setSync((current) => ({ ...(current || {}), error: err.message }));
           delay = 5 * 60 * 1000;
         }

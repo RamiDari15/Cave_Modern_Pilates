@@ -55,9 +55,24 @@ export function resetFrontDeskCaches() {
   loginFailures.clear();
 }
 
+// Rami switched off the front desk's Mindbody reads on 2026-12-22 to cut
+// billed API calls. Sign-in, the saved class-count list and account deletion
+// requests still work. Set FRONT_DESK_MINDBODY=on in Vercel to turn it back on.
+const MINDBODY_ROUTES = ["/api/front-desk/sync", "/api/front-desk/dashboard", "/api/front-desk/client-search", "/api/front-desk/client"];
+
+export function frontDeskMindbodyPaused(env = process.env) {
+  return String(env.FRONT_DESK_MINDBODY || "").toLowerCase() !== "on";
+}
+
 export async function handleFrontDeskRequest(request, response, url, deps) {
   const path = url.pathname;
   const { sendJson, httpError } = deps;
+
+  if (MINDBODY_ROUTES.includes(path) && frontDeskMindbodyPaused()) {
+    response.setHeader("Cache-Control", "no-store");
+    sendJson(response, 503, { ok: false, code: "FRONT_DESK_PAUSED", paused: true, message: "The front desk class counts are switched off for now." });
+    return true;
+  }
 
   if (path === "/api/front-desk/session" && request.method === "GET") {
     sendJson(response, 200, { configured: Boolean(frontDeskPassword()), authenticated: hasFrontDeskSession(request, deps) });
