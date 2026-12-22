@@ -27,14 +27,12 @@ test("calls outside a request are ignored and requests stay separate", async () 
   assert.deepEqual(sizes.sort(), [["/a", 1], ["/b", 2]]);
 });
 
-test("flush posts counts to Supabase and never throws", async () => {
-  const posts = [];
-  const context = { route: "/api/x", caller: "browser", counts: new Map([["/class/classes", 3]]) };
-  await __test.flushMindbodyUsage(context, { config: { url: "https://db.example", key: "k" }, fetch: async (url, init) => { posts.push([url, JSON.parse(init.body)]); return { ok: true }; } });
-  assert.equal(posts[0][0], "https://db.example/rest/v1/rpc/record_mindbody_api_usage");
-  assert.equal(posts[0][1].rows[0].calls, 3);
-  await __test.flushMindbodyUsage(context, { config: { url: "https://db.example", key: "k" }, fetch: async () => { throw new Error("down"); } });
-  await __test.flushMindbodyUsage({ ...context, counts: new Map() }, { config: null, fetch: () => assert.fail("no calls, no post") });
+test("flush logs one usage line per request", async () => {
+  const lines = [];
+  const context = { route: "/api/x", caller: "browser", counts: new Map([["/class/classes", 3], ["/usertoken/issue", 1]]) };
+  await __test.flushMindbodyUsage(context, { log: (line) => lines.push(line) });
+  assert.deepEqual(lines, ["[mindbody-usage] /api/x browser calls=4 /class/classesx3 /usertoken/issuex1"]);
+  await __test.flushMindbodyUsage({ ...context, counts: new Map() }, { log: () => assert.fail("no calls, no line") });
 });
 
 test("caller kind", () => {
@@ -62,4 +60,12 @@ test("schedule early access is looked up once per client within its window", asy
   assert.equal(lookups, 3);
   assert.equal(await scheduleEarlyAccess("2", {}, { lookup: member, nowMs: t + 3 * 60_000 }), true);
   assert.equal(lookups, 4);
+});
+
+test("only the 18th and 19th need the personal class list", async () => {
+  const { isMemberEarlyReleaseWindow } = await import("../src/scheduleRelease.js");
+  assert.equal(isMemberEarlyReleaseWindow("2026-12-17"), false);
+  assert.equal(isMemberEarlyReleaseWindow("2026-12-18"), true);
+  assert.equal(isMemberEarlyReleaseWindow("2026-12-19"), true);
+  assert.equal(isMemberEarlyReleaseWindow("2026-12-20"), false);
 });
