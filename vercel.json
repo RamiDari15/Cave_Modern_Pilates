@@ -39,10 +39,17 @@
     {
       "path": "/api/front-desk/sync",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/cron/advanced-label",
+      "schedule": "30 10 * * *"
     }
   ],
   "functions": {
     "api/front-desk/sync.js": {
+      "maxDuration": 60
+    },
+    "api/cron/advanced-label.js": {
       "maxDuration": 60
     }
   }

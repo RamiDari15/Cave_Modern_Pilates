@@ -201,7 +201,7 @@ export async function handleFrontDeskRequest(request, response, url, deps) {
   return true;
 }
 
-function isCronRequest(request) {
+export function isCronRequest(request) {
   const secret = String(process.env.CRON_SECRET || "").trim();
   const header = String(request.headers.authorization || "");
 
@@ -300,7 +300,7 @@ export function studioLocalNow(date = new Date()) {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
-function addDays(isoDate, days) {
+export function addDays(isoDate, days) {
   const date = new Date(`${isoDate.slice(0, 10)}T12:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
@@ -352,7 +352,7 @@ export function summarizeClientVisits(rawVisits, now, recentMilestoneDays = RECE
   };
 }
 
-async function mapLimit(items, limit, worker) {
+export async function mapLimit(items, limit, worker) {
   const results = new Array(items.length);
   let next = 0;
 
@@ -390,7 +390,7 @@ async function pagedList(deps, path, params, key, token, maxItems = 2000) {
   return items;
 }
 
-async function clientVisitSummary(clientId, now, endDate, fresh, token, deps) {
+export async function clientVisitSummary(clientId, now, endDate, fresh, token, deps) {
   const cacheKey = `${clientId}:${endDate}`;
   const cached = visitCache.get(cacheKey);
   let rawVisits = cached && cached.expiresAt > Date.now() && !fresh ? cached.visits : null;
@@ -462,7 +462,7 @@ function idsFromVisits(list) {
     .filter(Boolean);
 }
 
-async function fetchRosters(startDate, endDate, fresh, token, deps) {
+export async function fetchRosters(startDate, endDate, fresh, token, deps) {
   const cacheKey = `${startDate}:${endDate}`;
   const cached = rosterCache.get(cacheKey);
 

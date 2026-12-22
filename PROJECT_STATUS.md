@@ -7,6 +7,17 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
+## "10+ Classes" Mindbody label added automatically — 2026-12-22 (PR #53, not merged, switched off by default)
+- Owner: Claude, branch claude/project-thread-wo6r2x, based on main e389dc7. Rami asked for it to be built; merging still needs Rami's go.
+- Why: Mindbody's own app only lets the "10+ Classes" client type (ID 100000008) book Power Hour and Intensified. 129 clients were labeled by hand on 2026-12-22; new ones would need staff.
+- Change: server/advancedLabel.mjs and the nightly cron /api/cron/advanced-label (10:30 UTC). It reads yesterday's rosters, finds attendees whose 10th completed class was in the last 30 days, adds the type through /client/updateclient and reads it back. Types given by staff (Pro, Senior) are never replaced; those clients are logged for labeling by hand.
+- Setup in Vercel (Rami): CRON_SECRET, and ADVANCED_LABEL_MODE = "test:<client id>" for one client, then "on". Unset means off: no Mindbody calls.
+- UNPROVEN: Mindbody's docs show ClientType on the update call but do not say it can be set, or whether it replaces a client's other types. The one-client test decides. If Mindbody ignores it, build a short list for staff instead.
+- Cost when on: about 1 + classes per day + attendees not already known to be past 10 (estimate 40 to 70 calls a night, about $0.08 to $0.14 at $0.002 each). Regulars are skipped using front_desk_client_counts, read only.
+- PR #44 also edits "crons" in vercel.json: whichever merges second must drop /api/front-desk/sync and keep /api/cron/advanced-label.
+- Checks: npm test 331/331 (new tests/advanced-label.test.mjs, mocked Mindbody), npm run build passes, route returns 401 without the secret. Nothing was run against live Mindbody.
+- No app change needed: this is a server job that changes a Mindbody label.
+
 ## Power Hour and Intensified need 10 completed classes first — 2026-12-22 (PR #51, merged)
 - Owner: Claude, branch claude/project-thread-wo6r2x, based on main ef9deef. Plan approved by Rami 2026-12-22; merged on Rami's go (2026-12-22) as d702144; both Vercel production deploys succeeded and the live schedule shows the label.
 - Ask (Hala via Rami): first-time clients on "New Client Drop in" keep getting into Cave Power Hour. The website had no experience check; any valid credit could book it. Mindbody shows all four reported 12/20 Power Hour bookings were created on 12/6 by the _CaveModernPilates API user (this website's API login, which the Cave app may share), not by the front desk or Mindbody's own app.
