@@ -13,15 +13,6 @@
   ],
   "headers": [
     {
-      "source": "/leaderboard(.*)",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow"
-        }
-      ]
-    },
-    {
       "source": "/front-desk(.*)",
       "headers": [
         {
@@ -45,5 +36,17 @@
     "api/front-desk/sync.js": {
       "maxDuration": 60
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/challenge",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/leaderboard",
+      "destination": "/",
+      "permanent": false
+    }
+  ]
 }

@@ -53,13 +53,11 @@ import stretchLabPartnerLogo from "../assets/local-partner-stretchlab.png";
 import qahwaPartnerLogo from "../assets/local-partner-the-qahwa.png";
 import houseOfLalaPartnerLogo from "../assets/local-partner-house-of-lala.png";
 import "./styles.css";
-import { ChallengePage, isChallengeRetired } from "./leaderboard.jsx";
 import ClassMilestones from "./ClassMilestones.jsx";
 
 const ROUTES = {
   home: "/",
   meetYourReformer: "/meet-your-reformer",
-  challenge: "/challenge",
   pricing: "/pricing",
   newbie: "/newbie",
   memberships: "/memberships",
@@ -80,7 +78,6 @@ const ROUTES = {
 const NAV_ITEMS = [
   { label: "Home", href: ROUTES.home, page: "home" },
   { label: "The Cave Method", href: ROUTES.meetYourReformer, page: "meet-your-reformer" },
-  { label: "Cave Countdown", href: ROUTES.challenge, page: "challenge" },
   { label: "Pricing", href: ROUTES.pricing, page: "pricing" },
   { label: "Schedule", href: ROUTES.schedule, page: "schedule" },
   { label: "About Us", href: ROUTES.about, page: "about" },
@@ -103,7 +100,6 @@ const PAGE_TITLES = {
   "class-types": "Class Types | Cave Modern Pilates",
   "prenatal-postnatal": "Prenatal & Postnatal | Cave Modern Pilates",
   "meet-your-reformer": "The Cave Method — Meet Your Reformer | Cave Modern Pilates",
-  challenge: "The Cave Countdown | Cave Modern Pilates",
   home: "Women's Reformer Pilates in Orland Park | Cave Modern Pilates",
   pricing: "Pilates Pricing in Orland Park | Cave Modern Pilates",
   newbie: "New Client Pilates Offer in Orland Park | Cave Modern Pilates",
@@ -124,7 +120,6 @@ const PAGE_TITLES = {
 
 const PAGE_DESCRIPTIONS = {
   "meet-your-reformer": "Get to know your Cave reformer before your first class.",
-  challenge: "Complete 10 reformer classes December 6–20 for the Cave Countdown. Explore the separate members-only leaderboard and prizes.",
   home: "Cave Modern Pilates is a women's Pilates and high-intensity, low-impact fitness studio in Orland Park, near Tinley Park, Palos, Mokena, Homer Glen, and Frankfort.",
   pricing: "Compare Cave Modern Pilates memberships, class packs, drop-ins, and new-client offers at our women's Pilates studio in Orland Park, Illinois.",
   newbie: "Start Pilates in Orland Park with a Cave Modern Pilates new-client offer. Welcoming women from Tinley Park, Palos Hills, Mokena, Homer Glen, and Frankfort.",
@@ -516,16 +511,13 @@ function getPageFromPath() {
     return "newbie";
   }
 
+  // The Dec 6-20, 2026 challenge page was retired on Dec 22; old links land on home.
   if (name === "leaderboard" || name === "challenge") {
-    // 24 hours after the challenge ends its page is gone; old links land on home.
-    if (isChallengeRetired()) {
-      window.history.replaceState(null, "", ROUTES.home);
-      return "home";
-    }
-    return "challenge";
+    window.history.replaceState(null, "", ROUTES.home);
+    return "home";
   }
 
-  return ["black-friday", "class-types", "prenatal-postnatal", "meet-your-reformer", "challenge", "pricing", "newbie", "memberships", "class-packs", "drop-in", "schedule", "about", "contact", "faq", "login", "signup", "sms", "account", "terms", "policies"].includes(name) ? name : "home";
+  return ["black-friday", "class-types", "prenatal-postnatal", "meet-your-reformer", "pricing", "newbie", "memberships", "class-packs", "drop-in", "schedule", "about", "contact", "faq", "login", "signup", "sms", "account", "terms", "policies"].includes(name) ? name : "home";
 }
 
 function cleanInternalUrl(value, fallback = ROUTES.home) {
@@ -995,9 +987,7 @@ function updatePageMeta(page) {
   setMetaTag("twitter:title", title, "name");
   setMetaTag("twitter:description", description, "name");
   setMetaTag("twitter:image", SOCIAL_IMAGE_URL, "name");
-  // The challenge practice and preview boards are for staff checks, not search.
-  const testBoard = page === "challenge" && /[?&](practice|preview)=1\b/.test(window.location.search);
-  setMetaTag("robots", PRIVATE_PAGES.has(page) || testBoard ? "noindex, nofollow" : "index, follow, max-image-preview:large");
+  setMetaTag("robots", PRIVATE_PAGES.has(page) ? "noindex, nofollow" : "index, follow, max-image-preview:large");
   setCanonical(canonicalUrl);
   setStructuredData(page);
 }
@@ -1122,8 +1112,7 @@ function setStructuredData(page) {
 function Header({ activePage, clientSession, isScrolled, menuOpen, onMenuToggle, onCloseMenu }) {
   const accountHref = clientSession?.signedIn ? ROUTES.account : authStartHref(ROUTES.account, { force: true });
   const accountLabel = clientSession?.signedIn ? "Account" : "Login";
-  const baseNavItems = isChallengeRetired() ? NAV_ITEMS.filter((item) => item.page !== "challenge") : NAV_ITEMS;
-  const navItems = isBlackFridaySaleActive() ? [baseNavItems[0], BLACK_FRIDAY_NAV_ITEM, ...baseNavItems.slice(1)] : baseNavItems;
+  const navItems = isBlackFridaySaleActive() ? [NAV_ITEMS[0], BLACK_FRIDAY_NAV_ITEM, ...NAV_ITEMS.slice(1)] : NAV_ITEMS;
 
   return (
     <>
@@ -1202,7 +1191,6 @@ function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSess
   if (page === "prenatal-postnatal") return <PrenatalPostnatal />;
   if (page === "meet-your-reformer") return <CaveMethod />;
 
-  if (page === "challenge") return <ChallengePage />;
 
   if (page === "about") {
     return <AboutPage />;
