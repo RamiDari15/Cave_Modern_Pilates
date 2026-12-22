@@ -17,6 +17,17 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - Not covered: bookings made in the Mindbody app, Mindbody's consumer site or at the front desk follow Mindbody's own settings (Client Unpaid Scheduling Restrictions, "Unpaid online signups" per class schedule).
 - App impact: if the Cave app books through its own Mindbody code, it needs the same class-date check (prompt in the PR).
 
+## Guest booking full check — 2026-12-22 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-b17ghz (restarted from main ef9deef after #48 merged). Rami approved the plan 12/22; Rami must approve the merge.
+- Report (Hala via Rami, 12/21): clients "having issues booking their guests"; no client, class or error given. Supabase shows guest bookings still succeed (5 in Dec, last 12/19 9:54 PM ET; Yalla Move guest booked 12/17, so #48 is live) and no booking attempt reached the pass-reserve step 12/20-12/22. Vercel logs not available to Claude.
+- Changes:
+  - /schedule: "Book Guest" now shows for every signed-in client on non-cancelled classes. If a guest can't be booked, tapping it explains why instead of the button silently disappearing: class full, Cave Intensified/Latin Night, pass already used this month (with renewal date), not on unlimited, pass check unavailable, or a booking still processing. Logic in src/guestPass.js guestBookingBlockReason.
+  - book-guest: class lookup by ID now sends a 90-day date range (Mindbody otherwise searches only today), so a future class works even when the caller doesn't send its start time (the Cave app may not). Same change as open PR #35.
+  - book-guest: a failed or ambiguous guest email search no longer falls through to creating a new Mindbody profile (duplicates / confusing Mindbody errors). Ambiguous email → 409 "ask the front desk"; search failure → 503 "try again".
+  - Month rollover: a guest booked late in a month for a class next month still shows "Guest Booked" and can be cancelled (eligibility returns guestClassIds for this and last month; unbook-guest finds the booking in either month and deletes that month's record). Before, unbook-guest returned "No guest booking was found" after the 1st.
+- Tests: tests/guest-pass-classes.test.mjs extended (block reasons; future class with no start time; failed lookup creates nothing; last month's guest cancels). guest-pass-renewal test now expects guestClassIds. npm test 304/304, build passes. Schedule checked in a local preview with mocked API (full, Intensified, used, not unlimited, last-month guest, Yalla opens the form). Nobody charged; no live bookings.
+- Not changed: who is eligible (unlimited only, 1 guest/month), full classes stay closed to guests, waiver/required fields (new guests have been created fine all month).
+
 ## Guest passes allowed in Yalla Move x Cave — 2026-12-17 (PR open, not merged)
 - Owner: Claude, branch claude/project-thread-b17ghz, based on main 1066066. Rami must approve before merge.
 - Report (front desk via Rami, 2026-12-16): a member couldn't book her guest into Wed 12/23 7:40 PM Yalla Move.

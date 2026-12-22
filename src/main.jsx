@@ -22,7 +22,7 @@ import { Clock, UserRound, Bot, CalendarDays, ChevronLeft, ChevronRight, Gift, I
 import { FALLBACK_CACHE } from "./studioCache";
 import { NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
-import { getGuestPassPeriod, hasAvailableMonthlyGuestPass, isGuestPassRestrictedClass } from "./guestPass";
+import { getGuestPassPeriod, guestBookingBlockReason } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
 import { BLACK_FRIDAY_WINDOW, isBlackFridayOffer, isBlackFridaySaleActive, isBlackFridayVisible, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible, isOctoberBuyThreeGetOnePackage, withoutOctoberBuyThreeGetOnePackage } from "./promotionWindows";
 import {
@@ -5836,7 +5836,7 @@ if (
         method: "POST",
         body: { classId }
       });
-      setBookingState({ classId, operation: "unbook-guest", type: "success", message: "Guest booking cancelled. Your monthly pass is available again." });
+      setBookingState({ classId, operation: "unbook-guest", type: "success", message: Number(eligibility?.monthlyGuestPass?.booking?.classId) === Number(classId) ? "Guest booking cancelled. Your monthly pass is available again." : "Guest booking cancelled." });
       refreshAll();
     } catch (error) {
       setBookingState({
@@ -5923,8 +5923,10 @@ if (
   const isLiveDataLoading = liveLoading && !liveClasses;
   const hasNoCredits = clientSession?.signedIn && eligibility !== null && !eligibility.hasUsablePricingOption;
   const guestPassBooking = eligibility?.monthlyGuestPass?.booking || null;
-  const guestBookedClassId = Number(guestPassBooking?.classId || 0);
-  const hasAvailableGuestPass = hasAvailableMonthlyGuestPass(eligibility);
+  const guestBookedClassIds = new Set([
+    Number(guestPassBooking?.classId || 0),
+    ...(eligibility?.monthlyGuestPass?.guestClassIds || []).map(Number)
+  ].filter(Boolean));
 
   return (
     <div className="schedule-browser" aria-live="polite">
@@ -6038,7 +6040,7 @@ if (
       <div className="schedule-list">
         {activeDay.classes.map((classItem, index) => {
           const classIdNum = Number(classItem.id);
-          const isGuestBooked = guestBookedClassId > 0 && guestBookedClassId === classIdNum;
+          const isGuestBooked = guestBookedClassIds.has(classIdNum);
           const clientClassState = clientSchedule.get(classIdNum);
           const isWaitlisted = clientClassState?.type === "waitlist";
           const isBooked = Boolean(clientClassState) && !isWaitlisted;
@@ -6112,12 +6114,14 @@ if (isDataLoading) {
           let actionButton;
           const isBusy = isThisLoading || reservationPending;
           const effectiveBooked = isBooked || isThisBookingSuccess;
-          const isGuestRestricted = isGuestPassRestrictedClass(classItem.className);
-          const canBookGuest =
-            hasAvailableGuestPass &&
-            !isGuestRestricted &&
+          const showGuestButton =
+            Boolean(clientSession?.signedIn) &&
+            eligibility !== null &&
             liveStatus !== "Canceled" &&
-            !shouldWaitlist;
+            !isDataLoading;
+          const guestBlockReason = showGuestButton
+            ? guestBookingBlockReason({ eligibility, className: classItem.className, isFull: shouldWaitlist })
+            : null;
           if (liveStatus === "Canceled") {
   actionButton = (
     <button className="book-class book-canceled" type="button" disabled>
@@ -6246,17 +6250,17 @@ if (isDataLoading) {
                   >
                     Unbook Guest
                   </button>
-                ) : canBookGuest ? (
+                ) : showGuestButton ? (
                   <button
                     className="book-class book-guest"
                     type="button"
                     disabled={isBusy}
-                    onClick={() => openGuestBooking(classItem)}
+                    onClick={() => guestBlockReason
+                      ? setBookingState({ classId: classIdNum, operation: "book-guest", type: "info", message: guestBlockReason })
+                      : openGuestBooking(classItem)}
                   >
                     Book Guest
                   </button>
-                ) : hasAvailableGuestPass && isGuestRestricted && liveStatus !== "Canceled" ? (
-                  <p className="row-status guest-pass-note">Guest passes can’t be used for this class.</p>
                 ) : null}
                 {Number(bookingState.classId) === Number(classItem.id) && bookingState.type !== "loading" && bookingState.message ? (
                   <p className={`row-status ${bookingState.type}`} role={bookingState.type === "error" ? "alert" : "status"}>{bookingState.message}</p>

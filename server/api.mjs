@@ -1221,14 +1221,18 @@ return true;
         }
 
         if (!hasUnlimitedMembership) {
-          const error = httpError(402, "No available guest pass was found on your account.");
+          const error = httpError(402, "Guest passes are included with unlimited memberships. Your current plan doesn’t include one.");
           error.bookingCode = "NO_GUEST_PASS";
           throw error;
         }
 
+        // Mindbody only searches today when no date range is sent, so a future
+        // class looked up by ID alone comes back empty unless the caller also
+        // sent its start time (the Cave app may not).
         let classesData = await bookingRequest("/class/classes", {
           params: {
             "request.classIds": String(classId),
+            ...classLookupDateRange(),
             "request.schedulingWindow": "true"
           }
         });
@@ -1279,7 +1283,7 @@ return true;
           throw httpError(409, "This class is full. Guest passes cannot be used for the waitlist.");
         }
 
-        let guestProfile = await findMindbodyClientByEmail(email).catch(() => null);
+        let guestProfile = await findGuestClient(email);
 
         if (!guestProfile?.clientId) {
           const created = await addClient({
@@ -1423,9 +1427,10 @@ return true;
 
       try {
         const memberClientId = await resolveSessionClientId(session);
-        const redemption = await monthlyGuestPassDetails(memberClientId);
+        const redemption = (await recentGuestPassBookings(memberClientId))
+          .find((record) => Number(record.class_id) === classId);
 
-        if (!redemption || Number(redemption.class_id) !== classId) {
+        if (!redemption) {
           throw httpError(404, "No guest booking was found for this class.");
         }
 
@@ -1452,7 +1457,7 @@ return true;
           if (!/no class visit|not found|not registered|not booked/i.test(message)) throw error;
         }
 
-        await deleteMonthlyGuestPass(memberClientId, classId);
+        await deleteMonthlyGuestPass(memberClientId, classId, redemption.benefit_month);
         liveClassesCache.expiresAt = 0;
         sendJson(response, 200, { ok: true, message: "Guest booking cancelled." });
       } catch (error) {
@@ -5148,6 +5153,24 @@ async function findStudioClientsByExactEmail(email) {
   return list.filter((client) => String(client?.Email || client?.EmailAddress || "").trim().toLowerCase() === email);
 }
 
+// Only a clean "not found" may lead to creating a guest profile. A failed or
+// ambiguous search used to fall through to creating one, which made duplicate
+// Mindbody profiles or a confusing Mindbody error.
+async function findGuestClient(email) {
+  try {
+    const found = await findMindbodyClientByEmail(email);
+    return found?.clientId ? found : null;
+  } catch (error) {
+    if (error.status === 404 && !error.searchFailed) return null;
+    if (error.status === 409) {
+      const conflict = httpError(409, "Your guest’s email matches more than one studio profile. Please ask the front desk to book your guest.");
+      conflict.bookingCode = "GUEST_PROFILE_CONFLICT";
+      throw conflict;
+    }
+    throw httpError(503, "We couldn’t look up your guest in Mindbody. Please try again in a minute.");
+  }
+}
+
 async function findMindbodyClientByEmail(email) {
   const normalizedEmail = String(email || "").trim().toLowerCase();
 
@@ -5192,6 +5215,7 @@ async function findMindbodyClientByEmail(email) {
   let allClients = [];
   let lastError = null;
   let searchTruncated = false;
+  let searchAnswered = false;
 
   for (const params of searchAttempts) {
     try {
@@ -5208,6 +5232,7 @@ async function findMindbodyClientByEmail(email) {
         [];
 
       const list = Array.isArray(clients) ? clients : [clients];
+      searchAnswered = true;
 
       if (list.length) {
         allClients = list;
@@ -5249,6 +5274,8 @@ async function findMindbodyClientByEmail(email) {
     );
     err.searchedEmail = normalizedEmail;
     err.totalReturned = allClients.length;
+    // Every search attempt failed, so "not found" is not actually known.
+    err.searchFailed = !searchAnswered && Boolean(lastError);
     throw err;
   }
 
@@ -7643,10 +7670,14 @@ async function monthlyGuestPassState(clientId, clientInfo) {
   if (!eligible) return state;
 
   try {
-    const booking = await monthlyGuestPassDetails(clientId, period.benefitMonth);
-    if (booking) return { ...state, status: "used", booking: publicGuestPassBooking(booking) };
+    // Last month's pass can be for a class this month (booked Dec 28 for
+    // Jan 3), so list both months' guests for the schedule's Unbook Guest.
+    const recent = await recentGuestPassBookings(clientId, period.benefitMonth);
+    const guestClassIds = recent.map((record) => Number(record.class_id)).filter(Boolean);
+    const booking = recent.find((record) => String(record.benefit_month).slice(0, 10) === period.benefitMonth);
+    if (booking) return { ...state, status: "used", booking: publicGuestPassBooking(booking), guestClassIds };
     const available = await monthlyGuestPassAvailable(clientId, period.benefitMonth);
-    return { ...state, available, status: available ? "available" : "reserved" };
+    return { ...state, available, status: available ? "available" : "reserved", guestClassIds };
   } catch (_) {
     return { ...state, status: "unavailable" };
   }
@@ -7668,6 +7699,32 @@ function guestPassTableConfig() {
   return { url, key };
 }
 
+function previousBenefitMonth(benefitMonth = currentBenefitMonth()) {
+  const [year, month] = String(benefitMonth).split("-").map(Number);
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  return `${prevYear}-${String(prevMonth).padStart(2, "0")}-01`;
+}
+
+async function recentGuestPassBookings(clientId, benefitMonth = currentBenefitMonth()) {
+  if (!clientId) return [];
+  const { url, key } = guestPassTableConfig();
+  const query = new URLSearchParams({
+    member_client_id: `eq.${String(clientId)}`,
+    benefit_month: `in.(${previousBenefitMonth(benefitMonth)},${benefitMonth})`,
+    status: "eq.booked",
+    select: "member_client_id,benefit_month,status,guest_first_name,guest_last_name,guest_email,guest_client_id,class_id,booked_at",
+    order: "booked_at.desc",
+    limit: "2"
+  });
+  const response = await fetch(`${url}/rest/v1/guest_pass_redemptions?${query}`, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` }
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(data)) throw httpError(503, data?.message || "Guest pass details are unavailable.");
+  return data;
+}
+
 async function monthlyGuestPassDetails(clientId, benefitMonth = currentBenefitMonth()) {
   if (!clientId) return null;
   const { url, key } = guestPassTableConfig();
@@ -7687,11 +7744,11 @@ async function monthlyGuestPassDetails(clientId, benefitMonth = currentBenefitMo
   return data[0] || null;
 }
 
-async function deleteMonthlyGuestPass(clientId, classId) {
+async function deleteMonthlyGuestPass(clientId, classId, benefitMonth = currentBenefitMonth()) {
   const { url, key } = guestPassTableConfig();
   const query = new URLSearchParams({
     member_client_id: `eq.${String(clientId)}`,
-    benefit_month: `eq.${currentBenefitMonth()}`,
+    benefit_month: `eq.${String(benefitMonth).slice(0, 10)}`,
     class_id: `eq.${Number(classId)}`,
     status: "eq.booked"
   });
