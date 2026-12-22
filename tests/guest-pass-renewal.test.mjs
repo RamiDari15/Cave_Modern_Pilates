@@ -115,9 +115,10 @@ test("monthly guest renewal through eligibility and dashboard routes", async (t)
     if (url.pathname === "/rest/v1/guest_pass_redemptions") {
       if (trackingFailure === "details") return Response.json({ message: "Tracking offline" }, { status: 503 });
       if (trackingFailure === "invalid-details") return Response.json(null);
-      const month = url.searchParams.get("benefit_month").replace(/^eq\./, "");
+      const filter = url.searchParams.get("benefit_month");
+      const months = filter.startsWith("in.(") ? filter.slice(4, -1).split(",") : [filter.replace(/^eq\./, "")];
       if (clockAfterDetails !== null) now = clockAfterDetails;
-      return Response.json(records.filter((record) => record.benefit_month === month && record.status === "booked"));
+      return Response.json(records.filter((record) => months.includes(record.benefit_month) && record.status === "booked"));
     }
     if (url.pathname === "/rest/v1/rpc/monthly_guest_pass_available") {
       if (trackingFailure === "availability") return Response.json({ message: "Tracking offline" }, { status: 503 });
@@ -172,7 +173,8 @@ test("monthly guest renewal through eligibility and dashboard routes", async (t)
         assert.equal(before.benefitMonth, transition.old);
         now = OriginalDate.parse(transition.after);
         const after = await readBenefit(route);
-        assert.deepEqual(after, { eligible: true, available: true, benefitMonth: transition.next, renewsOn: transition.renews, booking: null, status: "available" });
+        // Last month's guest stays listed so its class still shows "Unbook Guest".
+        assert.deepEqual(after, { eligible: true, available: true, benefitMonth: transition.next, renewsOn: transition.renews, booking: null, status: "available", guestClassIds: [123] });
         assert.equal(records.length, 1, "renewal must leave prior-month history intact");
         records.push(booked(transition.next));
         const usedAgain = await readBenefit(route);

@@ -32,3 +32,43 @@ const GUEST_PASS_EXCLUDED_CLASS_PATTERN = /latin\s*night/i;
 export function isGuestPassRestrictedClass(className) {
   return isAdvancedClassName(className) || GUEST_PASS_EXCLUDED_CLASS_PATTERN.test(String(className || ""));
 }
+
+function monthName(benefitMonth) {
+  const value = new Date(`${String(benefitMonth || "").slice(0, 10)}T12:00:00Z`);
+  return Number.isFinite(value.getTime())
+    ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long" }).format(value)
+    : "this month";
+}
+
+function shortDate(day) {
+  const value = new Date(`${String(day || "").slice(0, 10)}T12:00:00Z`);
+  return Number.isFinite(value.getTime())
+    ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(value)
+    : "";
+}
+
+// Why a signed-in client can't book a guest into this class, or null when they
+// can. Shown when they tap "Book Guest", so the button never just disappears.
+export function guestBookingBlockReason({ eligibility, className, isFull } = {}) {
+  const pass = eligibility?.monthlyGuestPass;
+  if (!pass || pass.status === "unavailable") {
+    return "We couldn’t check your guest pass right now. Please try again in a minute.";
+  }
+  if (!pass.eligible) {
+    return "Guest passes are included with unlimited memberships. Your current plan doesn’t include one.";
+  }
+  if (pass.status === "used" || pass.booking) {
+    const renews = shortDate(pass.renewsOn);
+    return `You’ve already used your ${monthName(pass.benefitMonth)} guest pass.${renews ? ` Your next one is available ${renews}.` : ""}`;
+  }
+  if (!pass.available) {
+    return "A guest booking is still being processed. Please try again in a few minutes.";
+  }
+  if (isGuestPassRestrictedClass(className)) {
+    return `Guest passes can’t be used for ${String(className || "this class").trim()}. Please pick another class.`;
+  }
+  if (isFull) {
+    return "This class is full. Guests can only be booked into classes with open spots.";
+  }
+  return null;
+}
