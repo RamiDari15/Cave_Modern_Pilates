@@ -20,7 +20,7 @@ const isEnvFile = (path) => [".env", ".env.local"].includes(basename(String(path
 fs.existsSync = (path) => isEnvFile(path) ? false : originalExistsSync(path);
 fs.readFileSync = (path, ...options) => isEnvFile(path) ? "" : originalReadFileSync(path, ...options);
 syncBuiltinESMExports();
-const { handleApiRequest, autopayUnpaidBookingAllowed } = await import("../server/api.mjs");
+const { handleApiRequest, autopayUnpaidBookingAllowed, contractRunsThrough } = await import("../server/api.mjs");
 const originalFetch = globalThis.fetch;
 
 let classStart = "", lastBookingBody = null;
@@ -134,6 +134,16 @@ test("autopay members can reserve unpaid only past their current pass", async (t
     assert.equal(lastBookingBody.RequirePayment, false);
   });
 
+  await t.test("founding member whose contract term ends on the renewal date can book past it", async () => {
+    // Mindbody shows a renewing contract's EndDate as the end of the current
+    // term (the 5th), with the renewal autopay on that same day.
+    setup({ passExpires: plus(3), autopayDate: plus(3), classDate: releasedPlus(12, true) });
+    contracts[0].EndDate = `${plus(3)}T00:00:00`;
+    const result = await request({ classId: 77 });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(lastBookingBody.RequirePayment, false);
+  });
+
   await t.test("contract that ends before the class cannot book past the pass", async () => {
     setup({ passExpires: plus(3), classDate: releasedPlus(20, true) });
     contracts[0].EndDate = `${plus(5)}T00:00:00`;
@@ -160,4 +170,16 @@ test("autopayUnpaidBookingAllowed rules", () => {
   assert.equal(autopayUnpaidBookingAllowed({ activeMemberships: [{ autopayStatus: "Inactive", upcomingAutopayDates: ["2026-12-05"] }] }, "2026-12-06", "2026-12-04"), false);
   assert.equal(autopayUnpaidBookingAllowed({ activeMemberships: [] }, "2026-12-06", "2026-12-04"), false);
   assert.equal(autopayUnpaidBookingAllowed(null, "2026-12-06", "2026-12-04"), false);
+});
+
+test("contractRunsThrough treats a renewing contract as ongoing", () => {
+  const renewing = { expirationDate: "2027-01-05", autopayStatus: "Active", upcomingAutopayDates: ["2027-01-05"] };
+  assert.equal(contractRunsThrough(renewing, "2027-01-20"), true);
+  assert.equal(contractRunsThrough({ ...renewing, upcomingAutopayDates: ["2027-01-06"] }, "2027-02-20"), true);
+  // Fixed term: last autopay before the end date, so it ends there.
+  assert.equal(contractRunsThrough({ ...renewing, upcomingAutopayDates: ["2026-12-05"] }, "2027-01-20"), false);
+  assert.equal(contractRunsThrough({ ...renewing, autopayStatus: "Inactive" }, "2027-01-20"), false);
+  assert.equal(contractRunsThrough({ ...renewing, upcomingAutopayDates: [] }, "2027-01-20"), false);
+  assert.equal(contractRunsThrough(renewing, "2027-01-05"), true);
+  assert.equal(contractRunsThrough({ expirationDate: "" }, "2027-01-20"), true);
 });
