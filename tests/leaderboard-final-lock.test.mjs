@@ -95,7 +95,7 @@ test("the first final board is locked and later Mindbody changes cannot change t
   assert.equal(laterCalls.length, 0, "no Mindbody calls once locked");
 });
 
-test("after it closes the public board is gone, but staff can still pull the locked breakdown", async () => {
+test("after it closes the page keeps the saved final standings with no Mindbody calls, and staff can still pull the breakdown", async () => {
   resetLeaderboardCaches();
   const store = memoryStore();
   const state = freshState();
@@ -103,9 +103,14 @@ test("after it closes the public board is gone, but staff can still pull the loc
   resetLeaderboardCaches();
 
   const calls = [];
-  const closed = await get("/api/leaderboard?phase=final", deps("2026-12-22T09:00:00", state, calls, store));
-  assert.equal(closed.statusCode, 410);
-  assert.equal(closed.body.status, "closed");
+  const closed = await get("/api/leaderboard?phase=final", deps("2026-12-24T09:00:00", state, calls, store));
+  assert.equal(closed.statusCode, 200);
+  assert.equal(closed.body.status, "final");
+  assert.deepEqual(closed.body.leaders.map((row) => [row.name, row.classes]), [["Maya K.", 2], ["Sara O.", 1]]);
+  assert.equal(closed.body.audit, undefined, "no staff breakdown in the public copy");
+  assert.equal(closed.body.countdown, undefined);
+  assert.equal(closed.body.rankings, undefined);
+  assert.match(closed.headers["cache-control"], /s-maxage=86400/);
   const mine = await get("/api/leaderboard?phase=final&mine=1", deps("2026-12-22T09:00:00", state, calls, store, { currentClientId: async () => "201" }));
   assert.equal(mine.statusCode, 410);
   assert.equal(calls.length, 0);
@@ -114,6 +119,25 @@ test("after it closes the public board is gone, but staff can still pull the loc
   assert.equal(audit.statusCode, 200);
   assert.equal(audit.body.clients.find((row) => row.clientId === "201").points, 2);
   assert.equal(calls.length, 0, "breakdown comes from the locked results");
+});
+
+test("after it closes, with no saved copy, the board is gone rather than rebuilt from Mindbody", async () => {
+  resetLeaderboardCaches();
+  const calls = [];
+  const missing = await get("/api/leaderboard?phase=final", deps("2026-12-24T09:00:00", freshState(), calls, memoryStore()));
+  assert.equal(missing.statusCode, 410);
+  const noStore = await get("/api/leaderboard?phase=final", deps("2026-12-24T09:00:00", freshState(), calls, null));
+  assert.equal(noStore.statusCode, 410);
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const broken = { read: async () => { throw new Error("down"); }, lock: async () => {} };
+    const failed = await get("/api/leaderboard?phase=final", deps("2026-12-24T09:00:00", freshState(), calls, broken));
+    assert.equal(failed.statusCode, 410);
+  } finally {
+    console.error = original;
+  }
+  assert.equal(calls.length, 0);
 });
 
 test("without results storage the final board still works, unlocked", async () => {
