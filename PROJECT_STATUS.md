@@ -7,6 +7,13 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
+## New Cave Intensified and Power Hour descriptions — 2026-12-24 (website PR open, not merged; Mindbody updated)
+- Owner: Claude, branch claude/project-thread-ejracy, based on main b394ba5. Ask: Hala via Rami. Merging needs Rami's go.
+- Website: the text lives only in src/MethodPages.jsx (/class-types). Both cards now carry Hala's wording, with a separate "Prerequisite:" paragraph (10 reformer classes at Cave, not for beginners or first-time clients). The schedule page shows no descriptions.
+- Mindbody (external change, 2026-12-24): the same wording saved as the class description for Cave Intensified (class 10) and Cave Power Hour (class 26), reopened to confirm. Previous text was the same as the old /class-types text (see git history of src/MethodPages.jsx).
+- Checks: npm test 347/347, npm run build passes, built /class-types viewed at 1280px and 390px, no horizontal overflow. Client-facing Mindbody and Cave app screens were not viewed.
+- App impact: only if the Cave app has its own copy of these descriptions (prompt in the PR).
+
 ## "10+ Classes" Mindbody label added automatically — 2026-12-22 (PR #53, not merged, switched off by default)
 - Owner: Claude, branch claude/project-thread-wo6r2x, based on main e389dc7. Rami asked for it to be built; merging still needs Rami's go.
 - Why: Mindbody's own app only lets the "10+ Classes" client type (ID 100000008) book Power Hour and Intensified. 129 clients were labeled by hand on 2026-12-22; new ones would need staff.

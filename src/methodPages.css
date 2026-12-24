@@ -143,6 +143,7 @@
 }
 .method-tags li:first-child { border-color: rgba(47, 125, 98, 0.35); color: var(--m-green); background: rgba(47, 125, 98, 0.06); }
 .method-class-card > p { margin: 0; font-size: 16px; line-height: 1.75; color: var(--m-soft); }
+.method-class-card > p + p { margin-top: 16px; }
 
 /* Shared blocks */
 .method-block { margin-top: 96px; }

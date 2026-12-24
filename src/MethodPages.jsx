@@ -65,7 +65,9 @@ const CLASSES = [
     level: "Advanced",
     focus: "Coordination",
     description:
-      "A 50-minute advanced class for clients with previous reformer experience. Each sequence challenges your coordination by engaging multiple muscle groups at once. Intensified spring loads and more demanding body positions build on the skills you’ve developed in Cave Signature."
+      "A 50-minute advanced class for clients who have completed a minimum of 10 reformer classes at Cave. Each sequence challenges your coordination by engaging multiple muscle groups at once. Intensified spring loads and more demanding body positions build on the skills you’ve developed in Cave Signature.",
+    prerequisite:
+      "A minimum of 10 reformer classes at Cave is required before booking. This class is not suitable for beginners or first-time clients."
   },
   {
     name: "Cave Power Hour",
@@ -73,7 +75,9 @@ const CLASSES = [
     level: "Advanced",
     focus: "Strength",
     description:
-      "A 60-minute advanced reformer class that builds on Cave’s signature low-impact, high-intensity, full-body strength workout. Expect slow, controlled movement with more challenging body positions and spring settings from the start. This class is designed for experienced clients who are comfortable on the reformer and ready to move through class without instructor-led modifications."
+      "A 60-minute advanced reformer class that builds on Cave’s signature low-impact, high-intensity, full-body strength workout. Expect slow, controlled movement with more challenging body positions and spring settings from the start. This class is designed for experienced clients who are comfortable on the reformer and ready to move through class without instructor-led modifications.",
+    prerequisite:
+      "Clients must complete a minimum of 10 reformer classes at Cave before booking. This class is not suitable for beginners or first-time clients."
   },
   {
     name: "Cave Stretch",
@@ -142,6 +146,7 @@ export function ClassTypes() {
               <li>{item.focus}</li>
             </ul>
             <p>{item.description}</p>
+            {item.prerequisite ? <p><strong>Prerequisite:</strong> {item.prerequisite}</p> : null}
           </article>
         ))}
       </section>
