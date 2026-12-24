@@ -2,7 +2,7 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
-## Keep the Cave Countdown page with saved final standings — 2026-12-24 (not merged)
+## Keep the Cave Countdown page with saved final standings — 2026-12-24 (PR #54, merged on Rami's "merge")
 
 Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).
 
@@ -20,7 +20,8 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Confirmed in Mindbody (read only, 2026-12-24): one affected Founding Member's contract runs 09/05/2026 to 01/05/2027 marked "Auto renewing", with a scheduled autopay on 1/5/2027, so contractRunsThrough treats it as ongoing. Not checked: whether the Public API returns that autopay in UpcomingAutopayEvents (expected, untested live).
 - App impact: none if the Cave app books through the website API (it shows the same server message, so it does).
 
-## New Cave Intensified and Power Hour descriptions — 2026-12-24 (website PR open, not merged; Mindbody updated)
+## New Cave Intensified and Power Hour descriptions — 2026-12-24 (PR #56, merged as 768a922; Mindbody updated)
+- Live check 2026-12-24: /class-types on www.cavemodernpilates.com shows both new "Prerequisite:" paragraphs.
 - Owner: Claude, branch claude/project-thread-ejracy, based on main b394ba5. Ask: Hala via Rami. Merging needs Rami's go.
 - Website: the text lives only in src/MethodPages.jsx (/class-types). Both cards now carry Hala's wording, with a separate "Prerequisite:" paragraph (10 reformer classes at Cave, not for beginners or first-time clients). The schedule page shows no descriptions.
 - Mindbody (external change, 2026-12-24): the same wording saved as the class description for Cave Intensified (class 10) and Cave Power Hour (class 26), reopened to confirm. Previous text was the same as the old /class-types text (see git history of src/MethodPages.jsx).
