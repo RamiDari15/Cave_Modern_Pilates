@@ -7,14 +7,21 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - Release owner: none; claim and coordinate ownership before the next release.
 - Other work: check open PRs/branches before starting a new task; their contents have not been audited in this documentation task.
 
-## Founding members refused for classes after their renewal date — 2026-12-24 (PR open, not merged)
-- Owner: Claude, branch claude/project-thread-2i5szm, based on main b394ba5. Rami merges.
+## Founding members refused for classes after their renewal date — 2026-12-24 (PR #55, merged on Rami's go)
+- Owner: Claude, branch claude/project-thread-2i5szm, brought up to date with main 768a922 (PR #56). Rami said "merge when done" 2026-12-24.
 - Report (Hala via Rami, 2026-12-24): two Founding Members get "Your class credits end on Jan 5, before this class..." on the website and in the Cave app (same server message) when booking classes after Jan 5.
 - Cause (code, confirmed against one affected member's Mindbody record on 2026-12-24, read only): since PR #49 the autopay rule refuses a contract whose EndDate is before the class. Mindbody gives a renewing contract an EndDate at the end of its current term (the 5th, same day as the renewal autopay), and the Public API ClientContract has no auto-renew flag (checked mindbody-api-v6 types: only AgreementDate, AutopayStatus, ContractName, EndDate, Id, StartDate, UpcomingAutopayEvents). So every renewing member looked like their contract ended on the 5th. Likely affects all Founding Members and any renewing membership booking past its current term end.
 - Change (server/api.mjs): new contractRunsThrough(membership, day): a contract runs past its EndDate when AutopayStatus is Active and an upcoming autopay is scheduled on or after the EndDate (a renewal). Fixed-term contracts whose last autopay is before the EndDate still end there. Used by the autopay rule, the upcoming-membership and no-credit-listed paths, and the error wording.
 - Checks: npm test 349/349 (new founding-member case and contractRunsThrough tests in tests/autopay-unpaid-booking.test.mjs; they fail on the old code). npm run build passes. Not tested live.
 - Confirmed in Mindbody (read only, 2026-12-24): one affected Founding Member's contract runs 09/05/2026 to 01/05/2027 marked "Auto renewing", with a scheduled autopay on 1/5/2027, so contractRunsThrough treats it as ongoing. Not checked: whether the Public API returns that autopay in UpcomingAutopayEvents (expected, untested live).
 - App impact: none if the Cave app books through the website API (it shows the same server message, so it does).
+
+## New Cave Intensified and Power Hour descriptions — 2026-12-24 (website PR open, not merged; Mindbody updated)
+- Owner: Claude, branch claude/project-thread-ejracy, based on main b394ba5. Ask: Hala via Rami. Merging needs Rami's go.
+- Website: the text lives only in src/MethodPages.jsx (/class-types). Both cards now carry Hala's wording, with a separate "Prerequisite:" paragraph (10 reformer classes at Cave, not for beginners or first-time clients). The schedule page shows no descriptions.
+- Mindbody (external change, 2026-12-24): the same wording saved as the class description for Cave Intensified (class 10) and Cave Power Hour (class 26), reopened to confirm. Previous text was the same as the old /class-types text (see git history of src/MethodPages.jsx).
+- Checks: npm test 347/347, npm run build passes, built /class-types viewed at 1280px and 390px, no horizontal overflow. Client-facing Mindbody and Cave app screens were not viewed.
+- App impact: only if the Cave app has its own copy of these descriptions (prompt in the PR).
 
 ## "10+ Classes" Mindbody label added automatically — 2026-12-22 (PR #53, not merged, switched off by default)
 - Owner: Claude, branch claude/project-thread-wo6r2x, based on main e389dc7. Rami asked for it to be built; merging still needs Rami's go.
