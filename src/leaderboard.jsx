@@ -18,12 +18,11 @@ function studioMidnightMs(isoDate) {
 
 const START_MS = studioMidnightMs(LEADERBOARD.startDate);
 const END_MS = studioMidnightMs(LEADERBOARD.endDate) + 24 * 60 * 60 * 1000;
-// Final standings stay up for 24 hours after the final day. After that the
-// page, its nav tab and every link to it leave the site (Rami, 2026-12-07).
-const RETIRE_MS = END_MS + 24 * 60 * 60 * 1000;
-
-export function isChallengeRetired(time = Date.now()) {
-  return time >= RETIRE_MS;
+// The page and its nav tab stay up with the final standings after the
+// challenge, because staff still use it to hand out the prizes (Hala via
+// Rami, 2026-12-24). Retiring it on Dec 22 (Rami, 2026-12-07) was undone.
+export function isChallengeRetired() {
+  return false;
 }
 
 function formatRange() {
@@ -368,7 +367,6 @@ function formatWindowDate(isoDate) {
 
 function phaseAt(time) {
   if (time < START_MS) return "upcoming";
-  if (time >= RETIRE_MS) return "closed";
   if (time >= END_MS) return "final";
   return "live";
 }
@@ -478,6 +476,12 @@ export function ChallengePage() {
       }
       catchUpAttempt.current = 0;
       setCatchingUp(false);
+      // The final standings are locked, so there is no personal progress to
+      // look up (that would cost a session lookup on every visit).
+      if (currentPhase === "final") {
+        setError("");
+        return;
+      }
       const personal = await fetch(`/api/leaderboard?${query}&mine=1`, { cache: "no-store" });
       if (personal.ok) {
         const result = await personal.json();
@@ -493,15 +497,12 @@ export function ChallengePage() {
     }
   }, []);
 
-  // Someone still on the page when it retires is sent to the home page.
   useEffect(() => {
-    if (phase === "closed") window.location.replace("/");
-  }, [phase]);
-
-  useEffect(() => {
-    if (phase === "upcoming" || phase === "closed") return undefined;
+    if (phase === "upcoming") return undefined;
     setLoading(true);
     load(phase);
+    // Locked final standings never change, so load them once.
+    if (phase === "final") return () => clearTimeout(catchUpTimer.current);
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") load(phase);
     }, REFRESH_MS);

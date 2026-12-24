@@ -91,12 +91,20 @@ export async function handleLeaderboardRequest(request, response, url, deps) {
     return true;
   }
 
-  // 24 hours after the final day the challenge leaves the public site
-  // (Rami, 2026-12-07). Staff can still pull the locked results breakdown.
+  // After the final day the page keeps showing the locked final standings,
+  // because staff still use it to hand out the prizes (Hala via Rami,
+  // 2026-12-24). It only reads the saved copy and never calls Mindbody, and
+  // there is no personal progress (that would need a session lookup).
   const mode = requestedMode(url);
   const now = deps.studioNow ? deps.studioNow() : studioLocalNow();
   if (leaderboardStatus(now) === "closed" && !wantsAudit) {
-    sendLeaderboardJson(response, 410, { status: "closed", error: "The challenge has ended." }, "public, max-age=0, s-maxage=3600");
+    const saved = url.searchParams.get("mine") === "1" ? null : await savedFinalSnapshot(deps);
+    if (!saved) {
+      sendLeaderboardJson(response, 410, { status: "closed", error: "The challenge has ended." }, "public, max-age=0, s-maxage=3600");
+      return true;
+    }
+    const { rankings, countdown, audit, ...publicResult } = saved;
+    sendLeaderboardJson(response, 200, { ...publicResult, status: "final" }, CLOSED_FINAL_CACHE_CONTROL);
     return true;
   }
 
@@ -143,6 +151,8 @@ export async function handleLeaderboardRequest(request, response, url, deps) {
 export const EDGE_STALE_SECONDS = 60 * 60;
 
 // Final standings are locked, so the CDN may keep them longer.
+// After the challenge closes nothing can change, so the CDN keeps them for a day.
+const CLOSED_FINAL_CACHE_CONTROL = `public, max-age=0, s-maxage=${24 * 60 * 60}, stale-while-revalidate=${7 * 24 * 60 * 60}, stale-if-error=${7 * 24 * 60 * 60}`;
 const FINAL_CACHE_CONTROL = `public, max-age=0, s-maxage=300, stale-while-revalidate=${60 * 60}, stale-if-error=${60 * 60}`;
 
 export function publicCacheControl(result, nowMs = Date.now()) {
@@ -222,6 +232,20 @@ async function leaderboardSnapshot(deps, mode = "", options = {}) {
 // then on, so the winners cannot change afterward (a membership ending, or a
 // visit edited in Mindbody). Rami asked for this 2026-12-07. If storage is
 // unavailable the board is rebuilt as before and the failure is logged.
+// The saved final standings only, with no Mindbody fallback.
+async function savedFinalSnapshot(deps) {
+  if (lockedFinal) return lockedFinal;
+  const store = deps.finalResultsStore !== undefined ? deps.finalResultsStore : challengeResultsStore();
+  if (!store) return null;
+  try {
+    const saved = await store.read(challengeId());
+    return saved ? (lockedFinal = saved) : null;
+  } catch (error) {
+    logLeaderboardError("reading locked final results", error);
+    return null;
+  }
+}
+
 async function lockedFinalSnapshot(now, deps) {
   if (lockedFinal) return lockedFinal;
   const store = deps.finalResultsStore !== undefined ? deps.finalResultsStore : challengeResultsStore();

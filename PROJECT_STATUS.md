@@ -2,6 +2,10 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## Keep the Cave Countdown page with saved final standings — 2026-12-24 (PR #54, merged on Rami's "merge")
+
+Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).
+
 ## Coordination
 - Last release (2026-12-22, on Rami's go): PRs #51 (d702144), #50 (d31da9b), #52 (e389dc7), merged one at a time; then PR #44 (f1ce072) the same day. Open work: one class per day except Cave Stretch (claude/project-thread-ewdoxr), PR #42 open, waiting on Rami. Also: no-login checkout for the $65 intro on /newbie (claude/project-thread-yoxe0r), PR open, waiting on Rami's review. Also: cut Mindbody API calls (claude/project-thread-aqnqje), PR open, waiting on Rami's review. Also: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
 - Release owner: none; claim and coordinate ownership before the next release.
@@ -16,7 +20,8 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - Confirmed in Mindbody (read only, 2026-12-24): one affected Founding Member's contract runs 09/05/2026 to 01/05/2027 marked "Auto renewing", with a scheduled autopay on 1/5/2027, so contractRunsThrough treats it as ongoing. Not checked: whether the Public API returns that autopay in UpcomingAutopayEvents (expected, untested live).
 - App impact: none if the Cave app books through the website API (it shows the same server message, so it does).
 
-## New Cave Intensified and Power Hour descriptions — 2026-12-24 (website PR open, not merged; Mindbody updated)
+## New Cave Intensified and Power Hour descriptions — 2026-12-24 (PR #56, merged as 768a922; Mindbody updated)
+- Live check 2026-12-24: /class-types on www.cavemodernpilates.com shows both new "Prerequisite:" paragraphs.
 - Owner: Claude, branch claude/project-thread-ejracy, based on main b394ba5. Ask: Hala via Rami. Merging needs Rami's go.
 - Website: the text lives only in src/MethodPages.jsx (/class-types). Both cards now carry Hala's wording, with a separate "Prerequisite:" paragraph (10 reformer classes at Cave, not for beginners or first-time clients). The schedule page shows no descriptions.
 - Mindbody (external change, 2026-12-24): the same wording saved as the class description for Cave Intensified (class 10) and Cave Power Hour (class 26), reopened to confirm. Previous text was the same as the old /class-types text (see git history of src/MethodPages.jsx).
@@ -95,7 +100,9 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - Checks: npm test 274/274, npm run build passes. Built site with mocked API at 390px with an Instagram in-app user agent and utm tags: hero CTA, intro card Buy Now, and /newbie list Buy Now each open the form, show "Buy the $65 intro on Mindbody instead", send /api/auth/new-client with returnTo keeping utm tags + buy=, then open the $65 card + payment step; 0 purchase/checkout calls. Signed-in hero CTA still adds to cart. Screenshots: /mnt/project-files/website/newbie-intro-checkout/. Not tested live: no Mindbody client created, no card saved, nothing charged.
 - App impact: none required (website checkout for ad traffic). If the app has its own new-client intro purchase, it already signs in through Mindbody.
 
-## Cut Mindbody API calls, part 2: measure per route + deeper cuts — 2026-12-22 (PR #44, not merged)
+## Cut Mindbody API calls, part 2: measure per route + deeper cuts — 2026-12-22 (PR #44, merged)
+
+**Deployed 2026-12-22 ~10:23 UTC** (Rami chose "Merge PR 44 now"): squash-merged as f1ce072; both Vercel production projects (stet, xwqh) report success for f1ce072. Live checks: `/api/mindbody/classes?scope=public` 200, CDN HIT, 205 classes Dec 22 to Jan 31; `/api/front-desk/dashboard` 503 FRONT_DESK_PAUSED; `/api/pricing/catalog` and `/api/gift-cards/options` 200; `/`, `/schedule`, `/account`, `/memberships`, `/newbie`, `/front-desk` 200. Not tested live with a signed-in client (no booking made). Next: read `[mindbody-usage]` lines in Vercel logs and the Mindbody daily chart after a full day.
 - Owner: Claude, branch claude/project-thread-aqnqje (PR #44, which also carries the PR #43 status notes), based on main e389dc7. Rami must approve before merge.
 - Why: Rami's Mindbody usage chart (2026-12-22, UTC days): ~36.5k Dec 7, ~20-22k Dec 9-10, 12-16k Dec 11-20, ~9.6k Dec 21 (challenge over). Billing is $0.002 per call with no free allowance (invoices: $812.82 / 406,475). Earlier periods: 67k-128k calls a month. Target ~4-5k/day. Rami asked (12/22) to cut as far as possible without hurting performance; 4 parallel code reviews (sign-in/account, booking, pricing/tokens/front desk, browser triggers).
 - Measure: server/mindbodyUsage.mjs counts every billed call (bookingRequest + Platform API) per request and logs `[mindbody-usage] <route> <caller> calls=N <endpoint>xN` in Vercel function logs; caller = browser/app/bot/cron from User-Agent. Rami chose logs only (no Supabase table).
