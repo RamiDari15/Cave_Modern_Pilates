@@ -2,6 +2,14 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## Class-switch policy and Arms & Abs — 2026-12-29 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-kwc7jv, based on main ec2750d. Ask: Hala's Dec 24 email via Rami. Merging needs Rami's go.
+- Policy: Hala's sentence (switching class within 12 hours counts as a late cancellation, $20 fee unless a waiver is available) is CLASS_SWITCH_POLICY in src/studioPolicies.js, shown on /policies, in the FAQ "What happens if I late cancel?" and in the assistant's cancellation reply. Text only; no fee or booking logic changed.
+- Class: Arms & Abs (45 min) added to /class-types with Hala's description. The "All levels" and "Upper body & core" tags are Claude's, not Hala's.
+- Checks: npm test 350/350, npm run build passes; built /class-types, /policies and /faq viewed at 1280px and 390px with a mocked API. The assistant reply was not run.
+- Open: Arms & Abs was not in the live Mindbody class list or public schedule on 2026-12-29 (read through the live website API), so it can't be booked until it is added there. Older copy left alone: /policies says package holders forfeit the credit for a late cancel, while the FAQ says they pay $20; the assistant says 14 days' non-renewal notice, while the FAQ says 30.
+- App impact: matching text needed if the app has its own copy (prompt in the PR).
+
 ## Keep the Cave Countdown page with saved final standings — 2026-12-24 (PR #54, merged on Rami's "merge")
 
 Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).
