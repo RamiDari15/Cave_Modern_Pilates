@@ -6,8 +6,15 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 
 Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).
 
-## One signup link for email and texts, /join — 2026-12-29 (PR open, not merged)
-- Owner: Claude, branch claude/project-thread-0cn2rz, based on main ec2750d. Rami asked for a link to post publicly for email and text signups. Merging needs Rami's go.
+## Signup page styling, /join and /sms — 2026-12-29 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-0cn2rz, based on main d567c87. Rami sent a screenshot of /join and asked for the styling to be fixed. Merging needs Rami's go.
+- Cause: the later .section rule overrode .sms-signup-page, so the dark band stopped at the content width (white strips at the sides) and a full-height minimum left empty space around the card. /sms had the same problem.
+- Change (src/styles.css only): full-width band, less empty space, lighter heading with normal spacing, and no browser-default border or font on the signup button (also in the website popup).
+- Checks: npm test 350/350, npm run build passes, /join and /sms viewed from 320px to 2600px wide.
+- No app change needed: website styling only.
+
+## One signup link for email and texts, /join — 2026-12-29 (PR #58, merged as d567c87)
+- Owner: Claude, branch claude/project-thread-0cn2rz, based on main ec2750d. Rami asked for a link to post publicly for email and text signups. Merged on Rami's go; the live page was checked the same day.
 - Change: new /join page (JoinPage in src/main.jsx, join.html, vite.config.js). The popup's form is now a shared component, CaveUpdatesForm, used by both the popup and /join. Same Klaviyo lists (email St7Lbx, SMS VAdfe9), same separate consent boxes and wording; the number stays optional. /sms is unchanged and still texts only. Hidden from search like /sms.
 - Checks: npm test 350/350, npm run build passes, built page driven at 390px and 1280px with Klaviyo mocked: consent and phone errors, failed save then retry, email only, email plus text, and the footer popup. No real Klaviyo signup was made.
 - No app change needed: this is a web signup page that posts to Klaviyo.
