@@ -92,6 +92,24 @@ test("waitlist enforces fresh capacity before any provider write", async t => {
       assert.equal(posts,expected===200 ? 1 : 0);
     });
   }
+  await t.test("an open spot is never waitlisted or booked for the client", async () => {
+    reset(); waitlistCount = 0; waitlistLimit = 5; capacity = 11;
+    const result = await request({ classId: 77 }, "/api/mindbody/join-waitlist");
+    assert.equal(result.status, 409, JSON.stringify(result.body));
+    assert.equal(result.body.code, "CLASS_OPEN");
+    assert.equal(posts, 0);
+  });
+  await t.test("someone already booked in the class is never waitlisted for it", async () => {
+    reset(); waitlistCount = 0; waitlistLimit = 5;
+    visits = [{ Id: 100, ClassId: 77, VisitStatus: "Booked" }];
+    const result = await request({ classId: 77 }, "/api/mindbody/join-waitlist");
+    assert.equal(result.status, 409, JSON.stringify(result.body));
+    assert.equal(result.body.code, "ALREADY_BOOKED");
+    assert.equal(posts, 0);
+    visits = [{ Id: 100, ClassId: 77, VisitStatus: "Late Cancelled" }];
+    assert.equal((await request({ classId: 77 }, "/api/mindbody/join-waitlist")).status, 200);
+    assert.equal(posts, 1);
+  });
   await t.test("closed 1 hour before class", async () => {
     reset(); waitlistCount = 0; waitlistLimit = 5;
     mock.timers.setTime(Date.parse("2026-11-28T15:00:00Z")); // 9 AM in Chicago, class at 10 AM

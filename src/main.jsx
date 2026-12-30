@@ -17,6 +17,7 @@ import { ADVANCED_CLASS_LABEL, ADVANCED_CLASS_LOCKED, isAdvancedClassName } from
 import { isTwoWeekUnlimitedIntro, selectNewClientIntro } from "./newClientOffer.js";
 import { isEarlyClass, isWaitlistClosed, waitlistAvailability } from "./waitlist.js";
 import { createBookingGuard } from "./bookingGuard";
+import { readScheduleRequest, scheduleSignInHref, waitlistReturnStep } from "./scheduleSignIn.js";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
@@ -299,7 +300,7 @@ const FAQ_ITEMS = [
     question: "How does the waitlist work, and when does it stop adding clients?",
     answer: [
       "If a spot becomes available in a fully booked class, clients on the waitlist will automatically be moved into the class in the order they joined. The waitlist will continue moving until one hour before the scheduled class start time.",
-      "Early Morning Exception: For our 6:00 AM and 7:00 AM classes, the waitlist will stop automatically adding clients at 11:00 PM the night before.",
+      "Early Morning Exception: For all classes that start before 8:00 AM, the waitlist will stop automatically adding clients at 11:00 PM the night before.",
       "It is your responsibility to monitor your reservations and waitlist status. Once you are moved off the waitlist and into a class, all standard late cancellation and no-show policies apply. If you are no longer able to attend a class, please remove yourself from the waitlist to avoid any applicable fees."
     ]
   },
@@ -5620,6 +5621,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     }
   });
   const [dataLoading, setDataLoading] = useState(false);
+  const [clientDataLoaded, setClientDataLoaded] = useState(false);
   const [closedWaitlists, setClosedWaitlists] = useState(() => new Set());
   const [bookingState, setBookingState] = useState({ classId: null, operation: "", type: "", message: "" });
   const bookingGuard = React.useRef(createBookingGuard());
@@ -5644,8 +5646,9 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
 
   const [guestForm, setGuestForm] = useState({ firstName: "", lastName: "", email: "", mobilePhone: "" });
   const autoBookTriggered = React.useRef(false);
+  const returnedClassId = React.useRef(null);
   const visibleDayCount = useScheduleDayCount();
-  const requestedClassId = new URLSearchParams(window.location.search).get("classId");
+  const { classId: requestedClassId, wantsWaitlist } = readScheduleRequest(window.location.search);
   const focusedClassId = new URLSearchParams(window.location.search).get("focusClass");
   const focusedClassScrolled = useRef(false);
 
@@ -5713,7 +5716,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
   setClientSchedule(map);
 }
       if (eligData?.ok) setEligibility(eligData.data);
-    }).finally(() => { if (!cancelled) setDataLoading(false); });
+    }).finally(() => { if (!cancelled) { setDataLoading(false); setClientDataLoaded(true); } });
 
     return () => { cancelled = true; };
   }, [clientSession?.signedIn]);
@@ -5779,10 +5782,22 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     if (!requestedClassId || !clientSession?.signedIn || autoBookTriggered.current) return;
     const classItem = rows.find((c) => String(c.id) === requestedClassId);
     if (!classItem) return;
-    autoBookTriggered.current = true;
-    bookClass(classItem);
-    window.history.replaceState(null, "", window.location.pathname);
-  }, [clientSession?.signedIn, rows.length]);
+    // Wait for live classes; a waitlist request also needs the client's own.
+    if (liveLoading || (wantsWaitlist && !clientDataLoaded)) return;
+    finishScheduleRequest(requestedClassId);
+    if (wantsWaitlist) returnToWaitlist(classItem);
+    else bookClass(classItem);
+    // Show the class they came back for, where the result appears.
+    setActiveDayIndex(requestedDayIndex);
+    returnedClassId.current = requestedClassId;
+  }, [clientSession?.signedIn, rows.length, liveLoading, clientDataLoaded]);
+
+  useEffect(() => {
+    const target = returnedClassId.current && document.getElementById(`schedule-class-${returnedClassId.current}`);
+    if (!target) return;
+    returnedClassId.current = null;
+    target.scrollIntoView({ block: "center" });
+  }, [activeDayIndex, bookingState]);
 
   if (!sortedDays.length) {
     return <p className="empty-schedule">No upcoming classes are available right now.</p>;
@@ -5857,6 +5872,14 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     return true;
   };
 
+// A class is booked or joined once: a click made while the page is still loading
+// replaces the request the client brought back from sign-in.
+const finishScheduleRequest = (classId) => {
+  if (autoBookTriggered.current || String(classId) !== requestedClassId) return;
+  autoBookTriggered.current = true;
+  window.history.replaceState(null, "", window.location.pathname);
+};
+
 const bookClass = async (classItem) => {
   const classId = Number(classItem.classId || classItem.id);
 
@@ -5866,9 +5889,10 @@ const bookClass = async (classItem) => {
     }
 
     if (!clientSession?.signedIn) {
-      window.location.href = `/api/auth/start?returnTo=${encodeURIComponent(`${ROUTES.schedule}?classId=${classId}`)}`;
+      window.location.href = scheduleSignInHref(classId);
       return;
     }
+    finishScheduleRequest(classId);
 
 if (
   eligibility &&
@@ -5964,9 +5988,10 @@ if (
     const classId = classItem.id;
 
     if (!clientSession?.signedIn) {
-      window.location.href = `/api/auth/start?returnTo=${encodeURIComponent(`${ROUTES.schedule}?classId=${classId}`)}`;
+      window.location.href = scheduleSignInHref(classId, { waitlist: true });
       return;
     }
+    finishScheduleRequest(classId);
 
     setBookingState({ classId, operation: "waitlist", type: "loading", message: "Joining waitlist\u2026" });
 
@@ -5979,8 +6004,23 @@ if (
       if (showAdvancedNotice(error, classItem)) return;
       // The server's clock decides, even if this device's clock is behind.
       if (error.data?.code === "WAITLIST_CLOSED") setClosedWaitlists((current) => new Set(current).add(Number(classId)));
+      if (error.data?.code === "CLASS_OPEN") {
+        setLiveClasses((current) => current?.map((item) => Number(item.id) === Number(classId)
+          ? { ...item, canBook: true, canWaitlist: false, waitlistFull: false, status: "Available", spotsLeft: null }
+          : item) ?? current);
+        setBookingState({ classId, operation: "waitlist", type: "info", message: error.data.message });
+        return;
+      }
       setBookingState({ classId, operation: "waitlist", type: "error", message: error.data?.message || error.message || "Could not join waitlist." });
     }
+  };
+
+  // Back from sign-in after choosing the waitlist: never books the class.
+  const returnToWaitlist = (classItem) => {
+    const classFull = classItem.canWaitlist || classItem.canBook === false || classItem.spotsLeft === 0;
+    const step = waitlistReturnStep({ clientClass: clientSchedule.get(Number(classItem.id)), classFull });
+    if (step.join) joinWaitlist(classItem);
+    else setBookingState({ classId: Number(classItem.id), operation: "waitlist", type: "info", message: step.message });
   };
 
   const openGuestBooking = (classItem) => {
@@ -6396,9 +6436,7 @@ if (isDataLoading) {
   actionButton = (
     <a
       className="book-class book-signin"
-      href={`/api/auth/start?returnTo=${encodeURIComponent(
-        `${ROUTES.schedule}?classId=${classItem.id}`
-      )}`}
+      href={scheduleSignInHref(classItem.id, { waitlist: shouldWaitlist })}
     >
       {shouldWaitlist
         ? "Sign In to Join Waitlist"
