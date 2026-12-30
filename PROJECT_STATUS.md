@@ -25,7 +25,7 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Checks: npm test 359/359 (new tests/waitlist-cutoff.test.mjs; three older waitlist/booking tests now use a fixed clock because their mock classes were in the past), npm run build passes, built /schedule with a mocked API at 390px and 1280px. Two independent testers checked it; their findings (job retry and false success, home page label, already-waitlisted label, and a /schedule crash introduced while fixing those) are fixed. Nothing was run against live Mindbody.
 - App impact: yes, prompt in the PR.
 
-## Signup page styling, /join and /sms — 2026-12-29 (PR open, not merged)
+## Signup page styling, /join and /sms — 2026-12-29 (PR #59, merged as 114529c)
 - Owner: Claude, branch claude/project-thread-0cn2rz, based on main d567c87. Rami sent a screenshot of /join and asked for the styling to be fixed. Merging needs Rami's go.
 - Cause: the later .section rule overrode .sms-signup-page, so the dark band stopped at the content width (white strips at the sides) and a full-height minimum left empty space around the card. /sms had the same problem.
 - Change (src/styles.css only): full-width band, less empty space, lighter heading with normal spacing, and no browser-default border or font on the signup button (also in the website popup).
@@ -37,6 +37,13 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Change: new /join page (JoinPage in src/main.jsx, join.html, vite.config.js). The popup's form is now a shared component, CaveUpdatesForm, used by both the popup and /join. Same Klaviyo lists (email St7Lbx, SMS VAdfe9), same separate consent boxes and wording; the number stays optional. /sms is unchanged and still texts only. Hidden from search like /sms.
 - Checks: npm test 350/350, npm run build passes, built page driven at 390px and 1280px with Klaviyo mocked: consent and phone errors, failed save then retry, email only, email plus text, and the footer popup. No real Klaviyo signup was made.
 - No app change needed: this is a web signup page that posts to Klaviyo.
+
+## Klaviyo activity for the January emails and texts — 2026-12-30 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-y66dm1, based on main 481ed88. Merging needs Rami's go. Goes after PRs #60, #61, #64 and #63.
+- Change: src/klaviyoEvents.js sends two activities to Klaviyo: "Viewed Memberships" (once per visit to /memberships) and "Started Membership Checkout" (Buy on a membership, never class packs). A signed-in client is matched by account email only; nobody's email or text consent changes. src/main.jsx calls it and adds one privacy paragraph about Klaviyo.
+- Used by: two January-only Klaviyo automations. This change sends no message by itself.
+- Checks: npm test 364/364, npm run build passes, Klaviyo mocked. Not tested: delivery into the real Klaviyo account.
+- No app change needed: this is website-only marketing activity.
 
 ## Coordination
 - Last release (2026-12-22, on Rami's go): PRs #51 (d702144), #50 (d31da9b), #52 (e389dc7), merged one at a time; then PR #44 (f1ce072) the same day. Open work: one class per day except Cave Stretch (claude/project-thread-ewdoxr), PR #42 open, waiting on Rami. Also: no-login checkout for the $65 intro on /newbie (claude/project-thread-yoxe0r), PR open, waiting on Rami's review. Also: cut Mindbody API calls (claude/project-thread-aqnqje), PR open, waiting on Rami's review. Also: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
