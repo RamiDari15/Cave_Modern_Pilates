@@ -21,7 +21,7 @@ import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { Clock, UserRound, Bot, CalendarDays, ChevronLeft, ChevronRight, Gift, Instagram, Menu, MessageCircle, Minus, Plus, Search, Send, X } from "lucide-react";
 import { FALLBACK_CACHE } from "./studioCache";
-import { CLASS_SWITCH_POLICY, NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
+import { CLASS_SWITCH_POLICY, LATE_ARRIVAL_POLICY, LATE_CANCEL_POLICY, NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
 import { getGuestPassPeriod, guestBookingBlockReason } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
@@ -269,7 +269,7 @@ const FAQ_ITEMS = [
     category: "Booking",
     question: "What happens if I late cancel?",
     answer: [
-      "Drop-in guests, package holders, and members will be charged a $20 late cancellation fee if the cancellation is made within 12 hours of your scheduled class.",
+      LATE_CANCEL_POLICY,
       CLASS_SWITCH_POLICY,
       "Unlimited members receive 1 complimentary late-cancellation waiver each month. Unlimited members on a 12-month commitment receive 2 complimentary late-cancellation waivers each month.",
       "Once the monthly waivers have been used, each additional late cancellation will result in a $20 late cancellation fee."
@@ -304,11 +304,7 @@ const FAQ_ITEMS = [
     id: "late-arrival",
     category: "Studio Policy",
     question: "What happens if I arrive late to class?",
-    answer: [
-      "If you arrive 5 minutes or more after your scheduled class start time, you will not be permitted to enter the class and will forfeit your reserved reformer. If a waitlisted client is present in the lobby, they will have priority to claim your reformer. Applicable no-show fees and class credit forfeiture policies will apply.",
-      "New clients are required to arrive 5–10 minutes before their scheduled class start time to allow sufficient time for check-in, equipment orientation, and safety instructions. Failure to arrive at least 5 minutes early may result in denied entry, even if you arrive exactly when the class begins.",
-      "These policies are in place to ensure client safety, minimize disruptions, and respect the time of our instructors and fellow clients."
-    ]
+    answer: LATE_ARRIVAL_POLICY
   },
   {
     id: "response-time",
@@ -1744,8 +1740,15 @@ function PoliciesPage() {
       <section className="policy-section section page-section">
         <div className="policy-copy">
           <h2>Cancellation Policy</h2>
-          <p>Reservations canceled less than twelve hours before class are treated as late cancellations. Package holders forfeit the reserved class credit.</p>
+          <p>Reservations canceled less than twelve hours before class are treated as late cancellations.</p>
+          <p>{LATE_CANCEL_POLICY}</p>
           <p>{CLASS_SWITCH_POLICY}</p>
+        </div>
+        <div className="policy-copy" id="late-arrival-policy">
+          <h2>Late Arrival Policy</h2>
+          {LATE_ARRIVAL_POLICY.map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
         </div>
         <div className="policy-copy" id="no-show-policy">
           <h2>No-Show Policy</h2>
