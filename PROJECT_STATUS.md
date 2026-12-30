@@ -2,6 +2,14 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## New Year, New You: 25% off the first month — 2026-12-30 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-4ycgve, based on main 114529c. Ask: Hala via Rami. Rami's terms (2026-12-30): January 1 through January 31, 2027 Central, new members only. Merging needs Rami's go.
+- NEEDS MINDBODY SETUP: promo code NEWYEAR25, 25% off, first autopay only, valid January 1-31, on contracts 101, 103, 106, 113, 115, 121. Not created as of this entry. Until Mindbody returns the exact discount the site shows no offer and sells at regular prices; it rechecks at most every 10 minutes during the window.
+- Change: NEW_YEAR_WINDOW and helpers (src/promotionWindows.js); sitewide bar, home section, /memberships intro and discounted cards (src/NewYearPromo.jsx, src/newYear.css, src/main.jsx); exact first-month percent check (server/contract-catalog.mjs); catalog and purchase (server/api.mjs). While the offer is live, signed-out new clients can buy on /memberships with the no-login checkout already used on /newbie.
+- New member = no active or upcoming membership at purchase time (one client-info read, 3 Mindbody calls, only on a membership purchase during the window). Past members qualify. If the contracts lookup fails, the discounted purchase is refused with no charge. Current members see and pay regular prices.
+- Checks: npm test 359/359 (new tests/new-year-offer.test.mjs, mocked Mindbody), npm run build passes, built site driven at 390px and 1280px with a mocked API for before, during and after the window, no promo code, new client, signed-in buyer and current member. Nothing was run against live Mindbody and nobody was charged.
+- App: the catalog's firstPaymentAmountTotal and promotion fields carry the offer, and the purchase route applies it from the quote. See the app prompt in the PR.
+
 ## Keep the Cave Countdown page with saved final standings — 2026-12-24 (PR #54, merged on Rami's "merge")
 
 Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).

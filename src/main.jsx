@@ -26,7 +26,8 @@ import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
 import { getGuestPassPeriod, guestBookingBlockReason } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
 import { isMemberEarlyReleaseWindow } from "./scheduleRelease.js";
-import { BLACK_FRIDAY_WINDOW, isBlackFridayOffer, isBlackFridaySaleActive, isBlackFridayVisible, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible, isOctoberBuyThreeGetOnePackage, withoutOctoberBuyThreeGetOnePackage } from "./promotionWindows";
+import { NewYearAnnouncement, NewYearHomeBand, NewYearMembershipIntro, money, newYearBilling, newYearOffers, withoutNewYearOffer } from "./NewYearPromo.jsx";
+import { NEW_YEAR_PERCENT_OFF, NEW_YEAR_WINDOW, hasNewYearOffer, isNewYearOfferActive, BLACK_FRIDAY_WINDOW, isBlackFridayOffer, isBlackFridaySaleActive, isBlackFridayVisible, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible, isOctoberBuyThreeGetOnePackage, withoutOctoberBuyThreeGetOnePackage } from "./promotionWindows";
 import {
   getCaveUpdatesPreferences,
   normalizeKlaviyoPhone,
@@ -859,7 +860,7 @@ function useClientSession() {
 function App() {
   const [, refreshSaleWindow] = useState(0);
   useEffect(() => {
-    const timers = Object.values(BLACK_FRIDAY_WINDOW).map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refreshSaleWindow(value => value + 1), delay + 20) : null; });
+    const timers = [...Object.values(BLACK_FRIDAY_WINDOW), ...Object.values(NEW_YEAR_WINDOW)].map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refreshSaleWindow(value => value + 1), delay + 20) : null; });
     const refresh = () => refreshSaleWindow(value => value + 1);
     window.addEventListener("focus", refresh);
     return () => { timers.forEach(clearTimeout); window.removeEventListener("focus", refresh); };
@@ -875,6 +876,9 @@ function App() {
   const promoHiddenPage = ["login", "signup", "sms", "join", "terms", "policies", "black-friday"].includes(page);
   const blackFridayLive = isBlackFridaySaleActive();
   const showBlackFridayPromo = blackFridayLive && !promoHiddenPage;
+  const newYearItems = isNewYearOfferActive() ? newYearOffers(promoCatalog.memberships) : [];
+  // The $65 intro keeps the bar on /newbie, where its ads land.
+  const showNewYearBar = newYearItems.length > 0 && !promoHiddenPage && !["newbie", "memberships"].includes(page);
   const showIntroPromo = !blackFridayLive && Boolean(introOffer) && !promoHiddenPage;
 
   useEffect(() => {
@@ -922,7 +926,7 @@ function App() {
   }, []);
 
   const bookingUrl = cleanInternalUrl(cache.booking?.scheduleUrl, ROUTES.schedule);
-  const shellClass = `app-shell${isInterior ? " interior" : ""}${showIntroPromo || showBlackFridayPromo ? " has-intro-promo" : ""}${blackFridayLive ? " black-friday-live" : ""}`;
+  const shellClass = `app-shell${isInterior ? " interior" : ""}${(showIntroPromo && !(newYearItems.length && page === "memberships")) || showBlackFridayPromo || showNewYearBar ? " has-intro-promo" : ""}${blackFridayLive ? " black-friday-live" : ""}`;
 
   return (
     <div className={shellClass}>
@@ -930,7 +934,7 @@ function App() {
         <span className="black-friday-announcement-badge">Black Friday</span>
         <span className="black-friday-announcement-copy"><strong>The Cave Intro $59 · 14 days unlimited</strong><span className="black-friday-announcement-detail"> · pack &amp; membership deals · ends Dec 4</span></span>
         <span className="intro-announcement-link">Shop the sale <span aria-hidden="true">↗</span></span>
-      </a> : showIntroPromo ? <a className="intro-announcement" href={`${ROUTES.newbie}?offer=intro`}><span>New here? <strong>14 days unlimited · {compactPrice(introOffer.price)}</strong></span><span className="intro-announcement-link">Get the intro <span aria-hidden="true">↗</span></span></a> : null}
+      </a> : showNewYearBar ? <NewYearAnnouncement href={ROUTES.memberships} /> : showIntroPromo && !(newYearItems.length && page === "memberships") ? <a className="intro-announcement" href={`${ROUTES.newbie}?offer=intro`}><span>New here? <strong>14 days unlimited · {compactPrice(introOffer.price)}</strong></span><span className="intro-announcement-link">Get the intro <span aria-hidden="true">↗</span></span></a> : null}
       <Header
         activePage={page}
         bookingUrl={bookingUrl}
@@ -950,6 +954,7 @@ function App() {
           isSessionLoading={isSessionLoading}
           cacheLoading={cacheLoading}
           introOffer={introOffer}
+          newYearItems={newYearItems}
         />
       </main>
       {showIntroPromo && !["home", "newbie"].includes(page) ? <IntroPromoFeature offer={introOffer} compact /> : null}
@@ -1181,7 +1186,7 @@ function Header({ activePage, clientSession, isScrolled, menuOpen, onMenuToggle,
   );
 }
 
-function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSessionLoading, cacheLoading, introOffer }) {
+function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSessionLoading, cacheLoading, introOffer, newYearItems = [] }) {
   const cart = useCart();
   if (page === "black-friday") return <BlackFridayShop store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} setClientSession={setClientSession} isSessionLoading={isSessionLoading} cart={cart} />;
 
@@ -1249,7 +1254,7 @@ function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSess
     return <PoliciesPage />;
   }
 
-  return <HomePage memberships={cache.memberships || []} store={cache.store || {}} bookingUrl={bookingUrl} introOffer={introOffer} />;
+  return <HomePage memberships={cache.memberships || []} store={cache.store || {}} bookingUrl={bookingUrl} introOffer={introOffer} newYearItems={newYearItems} />;
 }
 
 function JoinPage({ clientSession }) {
@@ -1385,7 +1390,7 @@ function IntroPromoFeature({ offer, compact = false }) {
   </section></div>;
 }
 
-function HomePage({ memberships, store, bookingUrl, introOffer }) {
+function HomePage({ memberships, store, bookingUrl, introOffer, newYearItems = [] }) {
   const pricingPreview = getHomePricingPreview(store, memberships);
 
   return (
@@ -1404,6 +1409,7 @@ function HomePage({ memberships, store, bookingUrl, introOffer }) {
       </section>
 
       {isBlackFridaySaleActive() ? <BlackFridayHomeBand /> : null}
+      {newYearItems.length ? <NewYearHomeBand offers={newYearItems} href={ROUTES.memberships} /> : null}
       <div className="home-member-perks"><MembershipPerks /></div>
       <ComingUp />
       {introOffer && !isBlackFridaySaleActive() ? <IntroPromoFeature offer={introOffer} /> : null}
@@ -1772,7 +1778,7 @@ function usePricingCatalog(store, memberships) {
     // tab refreshes only once that copy is older than 10 minutes, and a sale
     // boundary still forces a fresh read.
     refresh();
-    const boundaryTimers = Object.values(BLACK_FRIDAY_WINDOW).map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refresh(true), delay + 50) : null; });
+    const boundaryTimers = [...Object.values(BLACK_FRIDAY_WINDOW), ...Object.values(NEW_YEAR_WINDOW)].map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refresh(true), delay + 50) : null; });
     const onFocus = () => refresh();
     window.addEventListener("focus", onFocus);
     return () => {
@@ -2523,8 +2529,9 @@ function NewClientCheckout({ item, returnTo, onClose, onCreated }) {
       <div className="purchase-modal new-client-checkout">
         <div className="purchase-modal-header">
           <div>
-            <p className="purchase-modal-price">{item.price}{item.kind === "contract" ? <small className="pricing-price-period">per month</small> : null}</p>
+            <p className="purchase-modal-price">{hasNewYearOffer(item) ? money(item.firstPaymentAmountTotal) : item.price}{item.kind === "contract" ? <small className="pricing-price-period">{hasNewYearOffer(item) ? "first month" : "per month"}</small> : null}</p>
             <h3 className="purchase-modal-name" id="new-client-checkout-title">{item.name}</h3>
+            {hasNewYearOffer(item) ? <p className="payment-safe-note">{newYearBilling(item)}</p> : null}
             {isAnyClassPack(item) ? <p className="payment-safe-note">{classPackExpiryText(item)}</p> : null}
           </div>
           <button className="cart-close" type="button" onClick={onClose} disabled={isSubmitting} aria-label="Close"><X size={20} strokeWidth={1.7} /></button>
@@ -2562,10 +2569,11 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
   const groups = usePricingCatalog(store, memberships);
   // New clients on the new-client pages (where intro ads land) buy without a
   // Mindbody login: name, email, phone and waiver, then the card + pay step.
-  const newClientCheckout = category.key === "newbie" && typeof setClientSession === "function";
+  const newYearLive = category.key === "memberships" && isNewYearOfferActive() && newYearOffers(groups.memberships).length > 0;
+  const newClientCheckout = (category.key === "newbie" || newYearLive) && typeof setClientSession === "function";
   const signedOut = !isSessionLoading && !clientSession?.signedIn;
   const [checkoutItem, setCheckoutItem] = useState(null);
-  const [pendingBuy, setPendingBuy] = useState(() => newClientCheckout ? new URLSearchParams(window.location.search).get("buy") || "" : "");
+  const [pendingBuy, setPendingBuy] = useState(() => category.key === "newbie" || (category.key === "memberships" && isNewYearOfferActive()) ? new URLSearchParams(window.location.search).get("buy") || "" : "");
   const clearPendingBuy = () => {
     setPendingBuy("");
     const url = new URL(window.location.href);
@@ -2604,6 +2612,7 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
     else cart.addItem(introPack);
   };
   const [activeMemberships, setActiveMemberships] = useState([]);
+  const [isCurrentMember, setIsCurrentMember] = useState(false);
   const { cards: savedCards, loaded: cardsLoaded, refresh: refreshCards } = useSavedCards(clientSession);
   const totalQty = cart ? cart.items.reduce((n, i) => n + i.quantity, 0) : 0;
 
@@ -2612,13 +2621,16 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
 
     if (category.key !== "memberships" || !clientSession?.signedIn) {
       setActiveMemberships([]);
+      setIsCurrentMember(false);
       return () => { mounted = false; };
     }
 
     // Only contracts are needed here: skip the schedule and reward reads.
     apiRequest("/api/client/dashboard?schedule=0&rewards=0")
       .then((data) => {
-        if (mounted) setActiveMemberships(Array.isArray(data?.contracts) ? data.contracts : []);
+        if (!mounted) return;
+        setActiveMemberships(Array.isArray(data?.contracts) ? data.contracts : []);
+        setIsCurrentMember(Boolean(data?.contracts?.length || data?.eligibility?.upcomingMemberships?.length));
       })
       .catch(() => {
         if (mounted) setActiveMemberships([]);
@@ -2634,6 +2646,7 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
         {isIntroOffer ? <p className="intro-offer-eyebrow">NEW CLIENT PROMO</p> : null}
         <h1>{showOctoberOnly ? "Buy 3, Get 1 Free" : isIntroOffer ? "14 days. Unlimited Cave." : category.title}</h1>
         {showOctoberOnly ? <a className="october-offer-all-link" href={ROUTES.classPacks}>See all class packs</a> : null}
+        {newYearLive && !isCurrentMember ? <NewYearMembershipIntro signedOut={signedOut} /> : null}
         {category.key === "memberships" ? <MembershipPerks /> : null}
         {category.key === "privateSessions" ? <p className="private-sessions-intro">One-on-one instruction, with time and attention focused on you.</p> : null}
         {isIntroOffer ? (
@@ -2657,7 +2670,7 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
             {items.map((item) => (
               <PricingCard
                 key={`${item.kind}-${item.id}`}
-                item={item}
+                item={isCurrentMember ? withoutNewYearOffer(item) : item}
                 category={isIntroOffer ? { ...category, introOffer: true, href: `${ROUTES.newbie}?offer=intro` } : category}
                 isCurrentMembership={category.key === "memberships" && activeMemberships.some((membership) => membershipsMatch(item, membership))}
                 savedCards={savedCards}
@@ -3073,6 +3086,7 @@ function PricingCard({ item, category, savedCards, cardsLoaded, clientSession, o
   const blackFridayBilling = isContract && isBlackFridayOffer(item) && Number.isFinite(item.firstPaymentAmountTotal)
     ? `${item.firstPaymentAmountTotal === 0 ? "First month free" : `$${item.firstPaymentAmountTotal.toFixed(2)} for your first month`}. Then ${item.price}/month for the remaining ${item.numberOfAutopays - 1} months. ${item.commitmentMonths}-month commitment.`
     : null;
+  const newYearOffer = hasNewYearOffer(item);
   const membershipPromoEligible = isContract && ["120", "104", "122"].includes(String(item.id)) && isBlackFridaySaleActive();
   const membershipPromoVerified = membershipPromoEligible && Number.isFinite(item.recurringPaymentAmountTotal) && Number.isFinite(item.firstPaymentAmountTotal) && Math.abs(Number(item.recurringPaymentAmountTotal) - Number(item.firstPaymentAmountTotal) - 30) < 0.01;
   const promoEligible = !isContract && isAnyClassPack(item);
@@ -3098,7 +3112,7 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
     setCardFormDismissed(false);
     setNewCardLastFour("");
     setPromoInput(membershipPromoEligible ? "SAVE30" : "");
-    setAppliedPromo(membershipPromoVerified ? "SAVE30" : "");
+    setAppliedPromo(newYearOffer ? item.promotion.code : membershipPromoVerified ? "SAVE30" : "");
     setPromoState(membershipPromoVerified ? { type: "success", message: "SAVE30 applied — $30 off your first month. Included in the amount due today." } : { type: "", message: "" });
     setShowModal(true);
   };
@@ -3245,12 +3259,13 @@ const payload = isContract
           {isCurrentMembership ? <span className="pricing-current-badge">Your current membership</span> : null}
           {item.isNewbiePromo ? <span className="pricing-badge">New Client</span> : null}
           <p className="pricing-card-price">
-            {item.price || "Ask studio"}
-            {category.key === "memberships" && item.price ? <small className="pricing-price-period">per month</small> : null}
+            {newYearOffer ? money(item.firstPaymentAmountTotal) : item.price || "Ask studio"}
+            {category.key === "memberships" && item.price ? <small className="pricing-price-period">{newYearOffer ? `first month (${NEW_YEAR_PERCENT_OFF}% off)` : "per month"}</small> : null}
           </p>
           <h3>{titleLines.map((line) => <span key={line}>{line}</span>)}</h3>
           {category.introOffer ? <p className="pricing-card-desc">Unlimited reformer classes. New clients only.</p> : cardDescription ? <p className="pricing-card-desc">{cardDescription}</p> : null}
           {blackFridayBilling ? <p className="pricing-card-desc">{blackFridayBilling}</p> : null}
+          {newYearOffer ? <p className="ny-then">Then {money(item.recurringPaymentAmountTotal)} per month</p> : null}
           {details?.waiverAllowance ? <p className="pricing-card-perks"><strong>Monthly waivers</strong>{details.waiverAllowance}</p> : null}
           {category.key === "classPacks" ? (
   <p className="pricing-card-expiry">{classPackExpiryText(item)}</p>
@@ -3307,6 +3322,7 @@ const payload = isContract
             <dl className="membership-details-grid">
               <div><dt>Classes</dt><dd>{details.classes}</dd></div>
               <div><dt>Billing Frequency</dt><dd>{details.billing}</dd></div>
+              {newYearOffer ? <div className="membership-details-wide"><dt>New Year, New You</dt><dd>{newYearBilling(item)} New members only.</dd></div> : null}
               <div><dt>Commitment</dt><dd>{details.commitment}</dd></div>
               <div><dt>Guest Allowance</dt><dd>{details.guestAllowance}</dd></div>
               <div><dt>Class Rollover</dt><dd>{details.rollover}</dd></div>
@@ -3344,8 +3360,8 @@ const payload = isContract
                 <p className="purchase-modal-price">
                   {appliedPromo && promoEligible && itemAmount > 0
                     ? `$${discountedAmount.toFixed(2)}`
-                    : (item.price || "Ask studio")}
-                  {category.key === "memberships" && item.price ? <small className="pricing-price-period">per month</small> : null}
+                    : newYearOffer ? money(item.firstPaymentAmountTotal) : (item.price || "Ask studio")}
+                  {category.key === "memberships" && item.price ? <small className="pricing-price-period">{newYearOffer ? "first month" : "per month"}</small> : null}
                 </p>
                 <h3 className="purchase-modal-name">{titleLines.join(" · ")}</h3>
                 {category.key === "classPacks" || isAnyClassPack(item) ? <p className="payment-safe-note">{classPackExpiryText(item)}</p> : null}
@@ -3355,6 +3371,8 @@ const payload = isContract
 
             {blackFridayBilling ? <p className="payment-safe-note">${item.firstPaymentAmountTotal.toFixed(2)} due today. {blackFridayBilling}</p> : null}
 
+            {newYearOffer && buyState.type !== "success" ? <p className="ny-checkout"><strong>{money(item.firstPaymentAmountTotal)} due today</strong>New Year, New You, {NEW_YEAR_PERCENT_OFF}% off applied. {newYearBilling(item)}</p> : null}
+
             {buyState.type === "success" ? (
               <div className="purchase-modal-success">
                 <p className="form-status success">{buyState.message}</p>
@@ -3363,7 +3381,7 @@ const payload = isContract
               </div>
             ) : (
               <>
-                {promoEligible || isContract ? (
+                {promoEligible || (isContract && !newYearOffer) ? (
                   <div className="payment-safe-box">
                     <label className="payment-safe-field">
                       <span>Promo code</span>
