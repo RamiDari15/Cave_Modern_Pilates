@@ -784,6 +784,8 @@ body.interior:has(.page-prenatal-postnatal),
   width: 100%;
   min-height: 54px;
   margin: 2px 0 0;
+  border: 0;
+  font-family: inherit;
   cursor: pointer;
 }
 
@@ -809,32 +811,35 @@ body.interior:has(.page-prenatal-postnatal),
   padding: 22px 0 8px;
 }
 
-.sms-signup-page {
+/* Two classes so this full-width band wins over the later .section width and margin. */
+.section.sms-signup-page {
   display: grid;
-  min-height: calc(100vh - 88px);
+  width: 100%;
+  min-height: calc(70vh - 76px);
+  margin: 0;
   place-items: center;
-  padding: 150px 24px 90px;
+  padding: clamp(48px, 6vw, 80px) 24px;
   background:
     radial-gradient(circle at 15% 10%, rgba(47, 125, 98, 0.18), transparent 32%),
     #101211;
 }
 
 .sms-signup-card {
-  width: min(100%, 620px);
-  padding: clamp(34px, 6vw, 62px);
-  border-radius: 34px;
+  width: min(100%, 580px);
+  padding: clamp(34px, 5vw, 52px);
+  border-radius: 28px;
   color: #070707;
   background: #f7f7f4;
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.28);
 }
 
 .sms-signup-card h1 {
-  max-width: 12ch;
-  margin: 0 0 18px;
-  font-size: clamp(2.65rem, 8vw, 4.8rem);
-  font-weight: 500;
-  letter-spacing: -0.06em;
-  line-height: 0.92;
+  margin: 0 0 16px;
+  font-size: clamp(2.1rem, 5vw, 3.1rem);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.06;
+  text-wrap: balance;
 }
 
 .sms-signup-intro,
@@ -893,14 +898,14 @@ body.interior:has(.page-prenatal-postnatal),
     border-radius: 30px;
   }
 
-  .sms-signup-page {
+  .section.sms-signup-page {
     align-items: start;
-    padding: 118px 12px 54px;
+    padding: 24px 12px 40px;
   }
 
   .sms-signup-card {
-    padding: 36px 24px;
-    border-radius: 28px;
+    padding: 32px 22px;
+    border-radius: 24px;
   }
 }
 

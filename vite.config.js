@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { handleApiRequest } from "./server/api.mjs";
 
-const htmlPages = ["black-friday", "class-types", "prenatal-postnatal","meet-your-reformer", "index", "pricing", "newbie", "memberships", "class-packs", "drop-in", "schedule", "about", "contact", "faq", "login", "signup", "sms", "account", "terms", "policies", "front-desk", "challenge", "leaderboard"];
+const htmlPages = ["black-friday", "class-types", "prenatal-postnatal","meet-your-reformer", "index", "pricing", "newbie", "memberships", "class-packs", "drop-in", "schedule", "about", "contact", "faq", "login", "signup", "sms", "join", "account", "terms", "policies", "front-desk", "challenge", "leaderboard"];
 const cacheFile = resolve(__dirname, "data/studio-cache.json");
 const cleanPagePaths = new Set(htmlPages.filter((page) => page !== "index").map((page) => `/${page}`));
 const siteUrl = "https://www.cavemodernpilates.com";
@@ -24,6 +24,7 @@ const seoPages = {
   login: ["Login | Cave Modern Pilates", "Sign in to your Cave Modern Pilates account."],
   signup: ["Sign Up | Cave Modern Pilates", "Create your Cave Modern Pilates client account and complete the first-class liability waiver."],
   sms: ["Cave Text Updates | Cave Modern Pilates", "Sign up for Cave Modern Pilates text updates, class openings, studio news, and occasional offers."],
+  join: ["Join the Cave List | Cave Modern Pilates", "Get Cave Modern Pilates class openings, studio news, and special offers by email and text."],
   account: ["Account | Cave Modern Pilates", "View your Cave Modern Pilates account, bookings, credits, and memberships."],
   terms: ["Terms of Service | Cave Modern Pilates", "Read the Cave Modern Pilates terms of service, membership agreement, recurring billing terms, cancellation requirements, and purchase conditions."],
   "front-desk": ["Front Desk | Cave Modern Pilates", "Cave Modern Pilates staff front desk."],
@@ -52,7 +53,7 @@ function studioServerPlugin() {
       const [title, description] = seoPages[page] || seoPages.index;
       const path = page === "index" ? "/" : `/${page}`;
       const canonical = `${siteUrl}${path}`;
-      const isPrivate = ["login", "signup", "sms", "account", "front-desk", "leaderboard"].includes(page);
+      const isPrivate = ["login", "signup", "sms", "join", "account", "front-desk", "leaderboard"].includes(page);
       const graph = [
           {
             "@type": ["HealthClub", "SportsActivityLocation", "LocalBusiness"],

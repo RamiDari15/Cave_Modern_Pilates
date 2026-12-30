@@ -14,6 +14,30 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 
 Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).
 
+## Waitlists close 1 hour before class, 11 PM the night before for 6 and 7 AM — 2026-12-30 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-8jlc49, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go; merging also switches on the nightly job.
+- Why code is needed: Mindbody moves people off the waitlist itself, and its Waitlist Lock Window is one number for all classes (Mindbody's Booking & Sign-in Policies article). It was read as 60 minutes in Mindbody on 2026-12-30 (view only, nothing changed).
+- Change: src/waitlist.js holds the cutoff rule (class starts before 8 AM: 11 PM the night before; otherwise 1 hour before). join-waitlist returns 409 WAITLIST_CLOSED after it, /api/mindbody/classes returns canWaitlist false and status "Full" plus new waitlistClosed and waitlistClosesAt, /schedule shows "Waitlist Closed", and the join message states the cutoff. Open spots can still be booked.
+- Nightly job: /api/cron/waitlist-cutoff (server/waitlistCutoff.mjs) removes everyone from tomorrow's early-class waitlists so Mindbody has nobody to add. Scheduled at 04:00, 05:00 and 06:00 UTC; only the runs in the 11 PM and midnight Chicago hours act, so it follows daylight saving. The midnight run retries a failed 11 PM run and catches late joins from Mindbody's own app. An unreadable or contradictory Mindbody answer is a failed run (502), not a quiet night.
+- Setup: CRON_SECRET must be set in Vercel or the job answers 401 and does nothing. On Vercel's Hobby plan a cron can run any time within its hour (11:00 to 11:59 PM); on Pro it runs at 11:00.
+- Cost: 1 Mindbody call per run on a quiet night, 4 for the run that clears a waitlist, plus possible token calls: usually 2 to 7 a night, at most about 2 cents at $0.002 each.
+- Not covered: someone joining an early waitlist in Mindbody's own app after the midnight run can still be auto-added. Whether Mindbody notifies people removed this way is unknown.
+- Checks: npm test 359/359 (new tests/waitlist-cutoff.test.mjs; three older waitlist/booking tests now use a fixed clock because their mock classes were in the past), npm run build passes, built /schedule with a mocked API at 390px and 1280px. Two independent testers checked it; their findings (job retry and false success, home page label, already-waitlisted label, and a /schedule crash introduced while fixing those) are fixed. Nothing was run against live Mindbody.
+- App impact: yes, prompt in the PR.
+
+## Signup page styling, /join and /sms — 2026-12-29 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-0cn2rz, based on main d567c87. Rami sent a screenshot of /join and asked for the styling to be fixed. Merging needs Rami's go.
+- Cause: the later .section rule overrode .sms-signup-page, so the dark band stopped at the content width (white strips at the sides) and a full-height minimum left empty space around the card. /sms had the same problem.
+- Change (src/styles.css only): full-width band, less empty space, lighter heading with normal spacing, and no browser-default border or font on the signup button (also in the website popup).
+- Checks: npm test 350/350, npm run build passes, /join and /sms viewed from 320px to 2600px wide.
+- No app change needed: website styling only.
+
+## One signup link for email and texts, /join — 2026-12-29 (PR #58, merged as d567c87)
+- Owner: Claude, branch claude/project-thread-0cn2rz, based on main ec2750d. Rami asked for a link to post publicly for email and text signups. Merged on Rami's go; the live page was checked the same day.
+- Change: new /join page (JoinPage in src/main.jsx, join.html, vite.config.js). The popup's form is now a shared component, CaveUpdatesForm, used by both the popup and /join. Same Klaviyo lists (email St7Lbx, SMS VAdfe9), same separate consent boxes and wording; the number stays optional. /sms is unchanged and still texts only. Hidden from search like /sms.
+- Checks: npm test 350/350, npm run build passes, built page driven at 390px and 1280px with Klaviyo mocked: consent and phone errors, failed save then retry, email only, email plus text, and the footer popup. No real Klaviyo signup was made.
+- No app change needed: this is a web signup page that posts to Klaviyo.
+
 ## Coordination
 - Last release (2026-12-22, on Rami's go): PRs #51 (d702144), #50 (d31da9b), #52 (e389dc7), merged one at a time; then PR #44 (f1ce072) the same day. Open work: one class per day except Cave Stretch (claude/project-thread-ewdoxr), PR #42 open, waiting on Rami. Also: no-login checkout for the $65 intro on /newbie (claude/project-thread-yoxe0r), PR open, waiting on Rami's review. Also: cut Mindbody API calls (claude/project-thread-aqnqje), PR open, waiting on Rami's review. Also: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
 - Release owner: none; claim and coordinate ownership before the next release.

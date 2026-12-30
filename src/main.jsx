@@ -14,7 +14,7 @@ import { ClassTypes, PrenatalPostnatal } from "./MethodPages.jsx";
 import CaveMethod from "./CaveMethod.jsx";
 import { ADVANCED_CLASS_LABEL, ADVANCED_CLASS_LOCKED, isAdvancedClassName } from "./advancedClass.js";
 import { isTwoWeekUnlimitedIntro, selectNewClientIntro } from "./newClientOffer.js";
-import { waitlistAvailability } from "./waitlist.js";
+import { isEarlyClass, isWaitlistClosed, waitlistAvailability } from "./waitlist.js";
 import { createBookingGuard } from "./bookingGuard";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -74,6 +74,7 @@ const ROUTES = {
   login: "/login",
   signup: "/signup",
   sms: "/sms",
+  join: "/join",
   account: "/account",
   terms: "/terms",
   policies: "/policies"
@@ -119,6 +120,7 @@ const PAGE_TITLES = {
   login: "Login | Cave Modern Pilates",
   signup: "Sign Up | Cave Modern Pilates",
   sms: "Cave Text Updates | Cave Modern Pilates",
+  join: "Join the Cave List | Cave Modern Pilates",
   account: "Account | Cave Modern Pilates",
   terms: "Terms of Service | Cave Modern Pilates",
   policies: "Studio Policies | Cave Modern Pilates"
@@ -140,6 +142,7 @@ const PAGE_DESCRIPTIONS = {
   login: "Sign in to your Cave Modern Pilates account.",
   signup: "Create your Cave Modern Pilates client account and complete the first-class liability waiver.",
   sms: "Sign up for Cave Modern Pilates text updates, class openings, studio news, and occasional offers.",
+  join: "Get Cave Modern Pilates class openings, studio news, and special offers by email and text.",
   account: "View your Cave Modern Pilates account, bookings, credits, and memberships.",
   terms: "Read the Cave Modern Pilates terms of service, membership agreement, recurring billing terms, cancellation requirements, and purchase conditions.",
   policies: "Review Cave Modern Pilates studio policies for booking, late cancellations, no-shows, safety, privacy, refunds, and the participant liability waiver."
@@ -147,7 +150,7 @@ const PAGE_DESCRIPTIONS = {
 
 const SITE_URL = "https://www.cavemodernpilates.com";
 const SOCIAL_IMAGE_URL = `${SITE_URL}/og-image.jpg`;
-const PRIVATE_PAGES = new Set(["login", "signup", "sms", "account"]);
+const PRIVATE_PAGES = new Set(["login", "signup", "sms", "join", "account"]);
 const STUDIO_CACHE_POLL_MS = 60 * 60 * 1000;
 const CONTACT_EMAIL = "support@cavemodernpilates.com";
 const CONTACT_PHONE = "7085715730";
@@ -528,7 +531,7 @@ function getPageFromPath() {
     return "challenge";
   }
 
-  return ["black-friday", "class-types", "prenatal-postnatal", "meet-your-reformer", "challenge", "pricing", "newbie", "memberships", "class-packs", "drop-in", "schedule", "about", "contact", "faq", "login", "signup", "sms", "account", "terms", "policies"].includes(name) ? name : "home";
+  return ["black-friday", "class-types", "prenatal-postnatal", "meet-your-reformer", "challenge", "pricing", "newbie", "memberships", "class-packs", "drop-in", "schedule", "about", "contact", "faq", "login", "signup", "sms", "join", "account", "terms", "policies"].includes(name) ? name : "home";
 }
 
 function cleanInternalUrl(value, fallback = ROUTES.home) {
@@ -870,7 +873,7 @@ function App() {
   const isInterior = page !== "home";
   const promoCatalog = usePricingCatalog(cache.store || {}, cache.memberships || []);
   const introOffer = !promoCatalog.loading ? promoCatalog.newbie.find(item => isTwoWeekUnlimitedIntro(item) && item.sellOnline !== false && item.id && item.price) : null;
-  const promoHiddenPage = ["login", "signup", "sms", "terms", "policies", "black-friday"].includes(page);
+  const promoHiddenPage = ["login", "signup", "sms", "join", "terms", "policies", "black-friday"].includes(page);
   const blackFridayLive = isBlackFridaySaleActive();
   const showBlackFridayPromo = blackFridayLive && !promoHiddenPage;
   const showIntroPromo = !blackFridayLive && Boolean(introOffer) && !promoHiddenPage;
@@ -1231,6 +1234,10 @@ function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSess
     return <SmsSignupPage clientSession={clientSession} />;
   }
 
+  if (page === "join") {
+    return <JoinPage clientSession={clientSession} />;
+  }
+
   if (page === "account") {
     return <AccountPage clientSession={clientSession} setClientSession={setClientSession} bookingUrl={bookingUrl} isSessionLoading={isSessionLoading} />;
   }
@@ -1244,6 +1251,35 @@ function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSess
   }
 
   return <HomePage memberships={cache.memberships || []} store={cache.store || {}} bookingUrl={bookingUrl} introOffer={introOffer} />;
+}
+
+function JoinPage({ clientSession }) {
+  const signedInEmail = clientSession?.signedIn
+    ? String(clientSession?.user?.email || clientSession?.user?.username || "").trim().toLowerCase()
+    : "";
+  const [result, setResult] = useState(null);
+
+  return (
+    <section className="sms-signup-page section" aria-labelledby="join-title">
+      <div className="sms-signup-card">
+        {result ? (
+          <div className="sms-signup-success" aria-live="polite">
+            <p className="cave-updates-kicker">You’re on the list</p>
+            <h1 id="join-title">Welcome to Cave updates.</h1>
+            <p>Watch your inbox{result.includeSms ? " and phone" : ""} for studio news and offers.</p>
+            <a className="pill-button black" href={ROUTES.home}>Back to Cave</a>
+          </div>
+        ) : (
+          <>
+            <p className="cave-updates-kicker">Email &amp; Text Updates</p>
+            <h1 id="join-title">Join the Cave list.</h1>
+            <p className="sms-signup-intro">Get class openings, studio news, and special offers by email. Add your number to get texts too.</p>
+            <CaveUpdatesForm initialEmail={signedInEmail} onSuccess={setResult} />
+          </>
+        )}
+      </div>
+    </section>
+  );
 }
 
 function SmsSignupPage({ clientSession }) {
@@ -1468,7 +1504,7 @@ function ComingUp() {
     <div className="coming-up-panel">
       <div className="coming-up-list">{visibleClasses?.map(item => {
         const waitlistFull = waitlistAvailability(item.waitlistSize, item.maxWaitlistSize).waitlistFull;
-        const status = item.canBook ? "" : item.canWaitlist ? (waitlistFull ? "Waitlist full" : "Waitlist") : "Full";
+        const status = item.canBook ? "" : item.canWaitlist && !isWaitlistClosed(item.startTime) ? (waitlistFull ? "Waitlist full" : "Waitlist") : "Full";
         return <a className="coming-up-row" key={item.id} href={`${ROUTES.schedule}?focusClass=${encodeURIComponent(item.id)}`} aria-label={`${item.name}, ${item.date}, ${item.time}${status ? `, ${status}` : ""}. View schedule`}>
           <span className="coming-up-avatar" aria-hidden="true"><UserRound /></span>
           <span className="coming-up-details">
@@ -5459,6 +5495,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     }
   });
   const [dataLoading, setDataLoading] = useState(false);
+  const [closedWaitlists, setClosedWaitlists] = useState(() => new Set());
   const [bookingState, setBookingState] = useState({ classId: null, operation: "", type: "", message: "" });
   const bookingGuard = React.useRef(createBookingGuard());
   const [reservationPending, setReservationPending] = useState(false);
@@ -5805,11 +5842,13 @@ if (
 
     try {
       await apiRequest("/api/mindbody/join-waitlist", { method: "POST", body: { classId } });
-      setBookingState({ classId, operation: "waitlist", type: "success", message: "You\u2019re on the waitlist! We\u2019ll notify you if a spot opens." });
+      setBookingState({ classId, operation: "waitlist", type: "success", message: `You\u2019re on the waitlist! If a spot opens, we\u2019ll add you to class and notify you. This waitlist closes ${isEarlyClass(classItem.startDateTime) ? "at 11 PM the night before" : "1 hour before"} class.` });
       refreshAll();
     } catch (error) {
       if (error.loginUrl) { window.location.href = error.loginUrl; return; }
       if (showAdvancedNotice(error, classItem)) return;
+      // The server's clock decides, even if this device's clock is behind.
+      if (error.data?.code === "WAITLIST_CLOSED") setClosedWaitlists((current) => new Set(current).add(Number(classId)));
       setBookingState({ classId, operation: "waitlist", type: "error", message: error.data?.message || error.message || "Could not join waitlist." });
     }
   };
@@ -6128,6 +6167,8 @@ const shouldWaitlist =
 
 const isWaitlistFull = !isDataLoading && shouldWaitlist &&
   (classItem.waitlistFull || liveStatus === "Waitlist Full");
+const isWaitlistOver = !isDataLoading && shouldWaitlist &&
+  (isWaitlistClosed(classItem.startDateTime) || closedWaitlists.has(classIdNum));
 
 let spotsClass = "spots-badge spots-open";
 let spotsText = "Available";
@@ -6137,7 +6178,7 @@ if (isDataLoading) {
   spotsText = "—";
 } else if (isWaitlisted || isThisWaitlistSuccess) {
   spotsClass = "spots-badge spots-low";
-  spotsText = "Waitlisted";
+  spotsText = isWaitlistClosed(classItem.startDateTime) ? "Waitlist Closed" : "Waitlisted";
 } else if (isGuestBooked) {
   spotsClass = "spots-badge spots-booked";
   spotsText = isBooked ? "You + Guest Booked" : "Guest Booked";
@@ -6150,6 +6191,9 @@ if (isDataLoading) {
 } else if (liveStatus === "Canceled") {
   spotsClass = "spots-badge spots-full";
   spotsText = "Canceled";
+} else if (isWaitlistOver) {
+  spotsClass = "spots-badge spots-full";
+  spotsText = "Waitlist Closed";
 } else if (isWaitlistFull) {
   spotsClass = "spots-badge spots-full";
   spotsText = "Waitlist Full";
@@ -6204,6 +6248,12 @@ if (isDataLoading) {
   actionButton = (
     <button className="book-class book-waitlist" type="button" disabled>
       Waitlisted
+    </button>
+  );
+} else if (isWaitlistOver) {
+  actionButton = (
+    <button className="book-class book-full" type="button" disabled>
+      Waitlist Closed
     </button>
   );
 } else if (isWaitlistFull) {
@@ -6697,49 +6747,17 @@ function CaveUpdatesNudge({ page }) {
   );
 }
 
-function CaveUpdatesSignupModal() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [email, setEmail] = useState("");
+function CaveUpdatesForm({ initialEmail = "", emailInputRef, onSuccess }) {
+  const [email, setEmail] = useState(initialEmail);
   const [emailConsent, setEmailConsent] = useState(false);
   const [phone, setPhone] = useState("");
   const [smsConsent, setSmsConsent] = useState(false);
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState("");
-  const emailInputRef = useRef(null);
-  const titleId = useId();
-  const descriptionId = useId();
-
-  const close = () => setIsOpen(false);
 
   useEffect(() => {
-    const open = () => {
-      setEmail("");
-      setEmailConsent(false);
-      setPhone("");
-      setSmsConsent(false);
-      setStatus("idle");
-      setError("");
-      setIsOpen(true);
-      window.requestAnimationFrame(() => emailInputRef.current?.focus());
-    };
-
-    window.addEventListener(CAVE_UPDATES_SIGNUP_EVENT, open);
-    return () => window.removeEventListener(CAVE_UPDATES_SIGNUP_EVENT, open);
-  }, []);
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const onKeyDown = (event) => {
-      if (event.key === "Escape") close();
-    };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isOpen]);
+    if (initialEmail) setEmail(initialEmail);
+  }, [initialEmail]);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -6774,12 +6792,75 @@ function CaveUpdatesSignupModal() {
       trackLead(smsConsent ? "email_sms" : "email");
       rememberCaveUpdatesSubscription({ includeSms: smsConsent });
       window.dispatchEvent(new CustomEvent(CAVE_UPDATES_PREFERENCES_EVENT));
-      setStatus("success");
+      onSuccess({ includeSms: smsConsent });
     } catch {
       setStatus("idle");
       setError("We couldn’t save your signup. Please try again.");
     }
   };
+
+  return (
+    <form className="cave-updates-form" onSubmit={submit}>
+      <label className="cave-updates-field">
+        <span>Email address</span>
+        <input ref={emailInputRef} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" placeholder="you@example.com" required />
+      </label>
+      <label className="cave-updates-check">
+        <input type="checkbox" checked={emailConsent} onChange={(event) => setEmailConsent(event.target.checked)} />
+        <span>Email me Cave news, schedule updates, and special offers.</span>
+      </label>
+      <label className="cave-updates-field">
+        <span>Mobile number <small>Optional</small></span>
+        <input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" inputMode="tel" placeholder="(708) 555-0123" />
+      </label>
+      <label className="cave-updates-check cave-updates-sms-check">
+        <input type="checkbox" checked={smsConsent} onChange={(event) => setSmsConsent(event.target.checked)} />
+        <span>Text me recurring automated marketing messages from Cave Modern Pilates. Consent is not a condition of purchase. Message frequency varies. Msg &amp; data rates may apply. Reply STOP to cancel or HELP for help.</span>
+      </label>
+      {error ? <p className="cave-updates-error" role="alert">{error}</p> : null}
+      <button className="pill-button black cave-updates-submit" type="submit" disabled={status === "submitting"}>
+        {status === "submitting" ? "Joining…" : "Join Cave Updates"}
+      </button>
+      <p className="cave-updates-legal">
+        By signing up, you agree to our <a href={`${ROUTES.policies}#privacy`}>Privacy Policy</a>. Text subscribers also agree to our <a href={`${ROUTES.terms}#mobile-messaging-terms`}>Mobile Terms</a>.
+      </p>
+    </form>
+  );
+}
+
+function CaveUpdatesSignupModal() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [result, setResult] = useState(null);
+  const emailInputRef = useRef(null);
+  const titleId = useId();
+  const descriptionId = useId();
+
+  const close = () => setIsOpen(false);
+
+  useEffect(() => {
+    const open = () => {
+      setResult(null);
+      setIsOpen(true);
+      window.requestAnimationFrame(() => emailInputRef.current?.focus());
+    };
+
+    window.addEventListener(CAVE_UPDATES_SIGNUP_EVENT, open);
+    return () => window.removeEventListener(CAVE_UPDATES_SIGNUP_EVENT, open);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") close();
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -6788,11 +6869,11 @@ function CaveUpdatesSignupModal() {
       <button className="cave-updates-backdrop" type="button" aria-label="Close Cave updates signup" onClick={close} />
       <section className="cave-updates-modal">
         <button className="cave-updates-close" type="button" aria-label="Close" onClick={close}><X size={22} /></button>
-        {status === "success" ? (
+        {result ? (
           <div className="cave-updates-success" aria-live="polite">
             <p className="cave-updates-kicker">You’re on the list</p>
             <h2 id={titleId}>Welcome to Cave updates.</h2>
-            <p id={descriptionId}>Watch your inbox{smsConsent ? " and phone" : ""} for studio news and offers.</p>
+            <p id={descriptionId}>Watch your inbox{result.includeSms ? " and phone" : ""} for studio news and offers.</p>
             <button className="pill-button black" type="button" onClick={close}>Done</button>
           </div>
         ) : (
@@ -6800,31 +6881,7 @@ function CaveUpdatesSignupModal() {
             <p className="cave-updates-kicker">Cave Updates</p>
             <h2 id={titleId}>Stay in the loop.</h2>
             <p id={descriptionId} className="cave-updates-intro">Get studio news, schedule updates, and special offers. Add texts if you want them too.</p>
-            <form className="cave-updates-form" onSubmit={submit}>
-              <label className="cave-updates-field">
-                <span>Email address</span>
-                <input ref={emailInputRef} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" placeholder="you@example.com" required />
-              </label>
-              <label className="cave-updates-check">
-                <input type="checkbox" checked={emailConsent} onChange={(event) => setEmailConsent(event.target.checked)} />
-                <span>Email me Cave news, schedule updates, and special offers.</span>
-              </label>
-              <label className="cave-updates-field">
-                <span>Mobile number <small>Optional</small></span>
-                <input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" inputMode="tel" placeholder="(708) 555-0123" />
-              </label>
-              <label className="cave-updates-check cave-updates-sms-check">
-                <input type="checkbox" checked={smsConsent} onChange={(event) => setSmsConsent(event.target.checked)} />
-                <span>Text me recurring automated marketing messages from Cave Modern Pilates. Consent is not a condition of purchase. Message frequency varies. Msg &amp; data rates may apply. Reply STOP to cancel or HELP for help.</span>
-              </label>
-              {error ? <p className="cave-updates-error" role="alert">{error}</p> : null}
-              <button className="pill-button black cave-updates-submit" type="submit" disabled={status === "submitting"}>
-                {status === "submitting" ? "Joining…" : "Join Cave Updates"}
-              </button>
-              <p className="cave-updates-legal">
-                By signing up, you agree to our <a href={`${ROUTES.policies}#privacy`}>Privacy Policy</a>. Text subscribers also agree to our <a href={`${ROUTES.terms}#mobile-messaging-terms`}>Mobile Terms</a>.
-              </p>
-            </form>
+            <CaveUpdatesForm emailInputRef={emailInputRef} onSuccess={setResult} />
           </>
         )}
       </section>
