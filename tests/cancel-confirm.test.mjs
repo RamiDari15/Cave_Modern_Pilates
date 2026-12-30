@@ -32,6 +32,8 @@ test("own booking copy names the class and warns about the late fee", () => {
   assert.match(late.note, /late cancellation/);
   assert.match(late.note, /\$20/);
   assert.equal(late.confirmLabel, "Late cancel");
+  // The server found the 12-hour mark has passed even though this clock says 33 hours.
+  assert.equal(cancelConfirmCopy("unbook", item("2026-12-09T18:00:00"), now, true).late, true);
 });
 
 test("guest and waitlist copy", () => {

@@ -5915,7 +5915,7 @@ if (
     }
   };
 
-  const unbookClass = async (classItem) => {
+  const unbookClass = async (classItem, late) => {
     const classId = Number(classItem.classId || classItem.id);
     const visitData = clientSchedule.get(Number(classId));
     const visitId = visitData?.visitId;
@@ -5930,18 +5930,23 @@ if (
     setBookingState({ classId, operation: "unbook", type: "loading", message: "Cancelling\u2026" });
 
     try {
-      await apiRequest("/api/mindbody/unbook-class", {
+      const cancelled = await apiRequest("/api/mindbody/unbook-class", {
         method: "POST",
-        body: { classId, visitId: visitId || undefined }
+        body: { classId, visitId: visitId || undefined, late }
       });
       const visits = await refreshAll();
       const remaining = visits?.some((visit) => Number(visit.classId) === classId && visit.type !== "waitlist");
       if (visits && !remaining) setClientSchedule((current) => { const next = new Map(current); next.delete(classId); return next; });
       setBookingState({ classId, operation: "unbook", type: "success", message: remaining
         ? "One reservation was cancelled, but another reservation for this class remains. Please contact the studio to resolve the duplicate."
-        : visits ? "Booking cancelled." : "Cancellation submitted. Please refresh to confirm your current reservations." });
+        : visits ? (cancelled.lateCancel ? "Booking cancelled as a late cancellation." : "Booking cancelled.") : "Cancellation submitted. Please refresh to confirm your current reservations." });
     } catch (error) {
       if (error.loginUrl) { window.location.href = error.loginUrl; return; }
+      if (error.data?.code === "LATE_CANCEL_CONFIRM") {
+        setBookingState({ classId: null, operation: "", type: "", message: "" });
+        setCancelConfirm({ kind: "unbook", classItem, forceLate: true });
+        return;
+      }
       setBookingState({
         classId,
         operation: "unbook",
@@ -6124,12 +6129,12 @@ if (
     const pending = cancelConfirm;
     setCancelConfirm(null);
     if (!pending) return;
-    if (pending.kind === "unbook") unbookClass(pending.classItem);
+    if (pending.kind === "unbook") unbookClass(pending.classItem, cancelCopy.late); // what the dialog told the client
     else if (pending.kind === "guest") unbookGuest(pending.classItem);
     else if (pending.kind === "waitlist") removeFromWaitlist(pending.classItem);
   };
 
-  const cancelCopy = cancelConfirm ? cancelConfirmCopy(cancelConfirm.kind, cancelConfirm.classItem) : null;
+  const cancelCopy = cancelConfirm ? cancelConfirmCopy(cancelConfirm.kind, cancelConfirm.classItem, Date.now(), cancelConfirm.forceLate) : null;
 
   const isLiveDataLoading = liveLoading && !liveClasses;
   const hasNoCredits = clientSession?.signedIn && eligibility !== null && !eligibility.hasUsablePricingOption;
