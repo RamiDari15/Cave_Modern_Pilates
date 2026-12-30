@@ -113,7 +113,7 @@ test("booking requests with a synthetic provider never create duplicate reservat
   });
   await t.test("free event waitlist permits clients without credits", async () => {
     reset(); services=[];
-    eventOverride = { Id:6940, StartDateTime:"2026-11-22T17:30:00", Location:{Id:1}, TotalBookedWaitlist:0, WaitListSize:5 };
+    eventOverride = { Id:6940, StartDateTime:"2026-11-22T17:30:00", Location:{Id:1}, TotalBooked:10, TotalBookedWaitlist:0, WaitListSize:5 };
     const result=await request({classId:6940}, "/api/mindbody/join-waitlist");
     assert.equal(result.status,200,JSON.stringify(result.body));
     assert.equal(lastBookingBody.Waitlist,true);

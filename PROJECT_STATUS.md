@@ -2,6 +2,15 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## Sign in to join a waitlist, and the FAQ waitlist cutoff — 2026-12-30 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-x1g4j8, based on main d1946cb. Ask: Rami's website test report. Merging needs Rami's go.
+- Bug: "Sign In to Join Waitlist" came back to /schedule?classId=ID, which always books. A full class gave a full-class error, and an opened spot was booked without asking. The page also went back to today, so the client never saw the result.
+- Fix: the return address carries join=waitlist (src/scheduleSignIn.js). The page waits for live classes and the client's own schedule, then joins the waitlist, or says they are already on it, already booked, or a spot is open. It opens the class's day and scrolls to it, also after a normal sign-in to book.
+- Server: join-waitlist returns 409 CLASS_OPEN when the class has an open spot, because the page's class list can be a few minutes old. No extra Mindbody calls. Three older tests waitlisted an empty mock class; those mocks are now full.
+- FAQ: the 11 PM cutoff now covers all classes that start before 8:00 AM, matching src/waitlist.js.
+- Checks: see the PR. Not tested: a real sign-in or waitlist in Mindbody.
+- App: keep the waitlist choice through sign-in, handle CLASS_OPEN, and match the FAQ sentence.
+
 ## New Year, New You: 25% off the first month — 2026-12-30 (PR #63, merged on Rami's go as 30308ee)
 - Owner: Claude, branch claude/project-thread-4ycgve, based on main 114529c. Ask: Hala via Rami. Rami's terms (2026-12-30): January 1 through January 31, 2027 Central, new members only. Merging needs Rami's go.
 - MINDBODY CODE: NYNM25, already created by the studio, viewed read-only on 2026-12-30: active, January 1-31, 2027, 25%, single use per client, online checkout allowed, discount on 1 autopay, limited to the six regular 3 and 12-month membership pricing options. Its live result can only be checked from January 1. Until Mindbody returns the exact discount the site shows no offer and sells at regular prices; it rechecks at most every 10 minutes during the window.

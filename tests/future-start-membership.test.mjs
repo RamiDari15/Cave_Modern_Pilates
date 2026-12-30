@@ -24,14 +24,14 @@ const { handleApiRequest, resolveClassPayment, serviceCoversClassDate } = await 
 const originalFetch = globalThis.fetch;
 
 let classStart = "", lastBookingBody = null;
-let visits = [], posts = 0, readFailure = false, uncertain = false, capacity = 10;
+let visits = [], posts = 0, readFailure = false, uncertain = false, capacity = 10, booked = 0;
 let services = [{ Id: 10, Name: "10 Class Pack", Remaining: 10, ActiveDate: "2020-01-01", ExpirationDate: "2099-12-31" }];
 let contracts = [];
 let completeMemberships = [];
 let clientStatus = "Inactive";
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(input), body = options.body ? JSON.parse(options.body) : {};
-  if (url.pathname.endsWith("/class/classes")) return Response.json({ Classes: [{ Id: 77, Name: "Cave Signature", StartDateTime: classStart, MaxCapacity: capacity, TotalBooked: 0, IsAvailable: true, TotalBookedWaitlist: 0, WaitListSize: 5 }] });
+  if (url.pathname.endsWith("/class/classes")) return Response.json({ Classes: [{ Id: 77, Name: "Cave Signature", StartDateTime: classStart, MaxCapacity: capacity, TotalBooked: booked, IsAvailable: true, TotalBookedWaitlist: 0, WaitListSize: 5 }] });
   if (url.pathname.endsWith("/client/clientschedule")) {
     if (readFailure) return Response.json({ Error: { Message: "schedule unavailable" } }, { status: 503 });
     return Response.json({ Visits: visits });
@@ -84,7 +84,7 @@ const lastReleased = (member) => {
 const releasedPlus = (days, member) => { const want = plus(days), last = lastReleased(member); return want < last ? want : last; };
 
 function setup({ start = plus(2), classDate, contract = {}, status = "Inactive" } = {}) {
-  lastBookingBody = null; visits = []; posts = 0; readFailure = false; uncertain = false; capacity = 10;
+  lastBookingBody = null; visits = []; posts = 0; readFailure = false; uncertain = false; capacity = 10; booked = 0;
   classStart = `${classDate}T10:00:00`;
   clientStatus = status; services = []; completeMemberships = [];
   contracts = [{ Id: 9, Name: "Unlimited Membership 12 Months", StartDate: `${start}T00:00:00`, EndDate: "2099-12-31T00:00:00", ...contract }];
@@ -115,6 +115,7 @@ test("a membership that starts later can book from its start date", async (t) =>
     setup({ classDate: plus(1) });
     assert.equal((await request({ classId: 77 }, "/api/mindbody/join-waitlist")).status, 402);
     setup({ classDate: releasedPlus(9, true) });
+    booked = 10;
     const ok = await request({ classId: 77 }, "/api/mindbody/join-waitlist");
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     assert.equal(lastBookingBody.Waitlist, true);

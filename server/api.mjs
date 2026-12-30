@@ -23,6 +23,7 @@ import { clientCompletedClassCount, clientMilestones, handleFrontDeskRequest, ha
 import { handleAdvancedLabelRequest } from "./advancedLabel.mjs";
 import { handleLeaderboardRequest } from "./leaderboard.mjs";
 import { LATE_CANCEL_CONFIRM_MESSAGE, decideLateCancel } from "./lateCancel.mjs";
+import { CLASS_OPEN_MESSAGE } from "../src/scheduleSignIn.js";
 
 function confirmedPurchaseTotal(result) {
   const candidate = result?.ShoppingCart?.GrandTotal ?? result?.GrandTotal;
@@ -4152,6 +4153,16 @@ if (!clientInfo?.hasUsablePricingOption) {
 resolveClassPayment(clientInfo, String(liveClass.StartDateTime || "").slice(0, 10), null, studioToday());
 
 
+}
+// The page's class list can be a few minutes old. If a spot opened, the client
+// chooses whether to book it: a waitlist request never becomes a booking.
+const waitlistCapacity = Number(firstDefined(liveClass.MaxCapacity, liveClass.WebCapacity) || 0);
+const waitlistBooked = Number(firstDefined(liveClass.TotalBooked, liveClass.WebBooked) || 0);
+if (liveClass.IsAvailable !== false && waitlistCapacity > waitlistBooked) {
+  invalidateLiveClasses();
+  const open = httpError(409, CLASS_OPEN_MESSAGE);
+  open.bookingCode = "CLASS_OPEN";
+  throw open;
 }
 if (liveClass.TotalBookedWaitlist == null) {
   throw httpError(503, "We could not verify waitlist availability. Please refresh the schedule.");
