@@ -4,7 +4,7 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 
 ## Know your springs on Our Reformer — 2026-12-30 (PR open, not merged)
 - Owner: Claude, branch claude/project-thread-uv99vl, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go.
-- Change: new section on /meet-your-reformer after the reformer parts (src/CaveMethod.jsx, src/methodPages.css). Springs are drawn in code with real text because the supplied graphic was only a cropped text-message screenshot.
+- Change: new last section on /meet-your-reformer using Hala's full-size image (assets/reformer-springs.jpg) with the weights as text beside it (src/reformerContent.json only, same layout as the other sections). An earlier drawn version on this branch was replaced.
 - Weights from Hala's graphic: Silver 4 lbs, White 6 lbs, Grey 8 lbs, Black 22 lbs, Blue 88 lbs. Blue 88 is awaiting Hala's confirmation. No other spring weights appear on the site.
 - Checks: npm test 350/350, npm run build passes, section viewed at 390px and 1280px, no page errors at 320, 390, 820 and 1280px. The existing footer runs 4px wide at 320px; not changed here.
 - App: match this section only if the app has a reformer guide.
