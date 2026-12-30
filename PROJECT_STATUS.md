@@ -6,6 +6,16 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 
 Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).
 
+## Website late cancels can carry the $20 fee — 2026-12-30 (PR open, not merged, switched off by default)
+- Owner: Claude, branch claude/project-thread-xxaalf, based on main 1c7930c. Rami chose "Prepare it for review" on 2026-12-30. Merging and switching on both need Rami's go.
+- Problem (read only in Mindbody, 2026-12-30): the website always sent LateCancel false, so Mindbody recorded all 624 website cancels inside 12 hours since 2026-06-30 as early, with no fee. Cancels made in Mindbody itself were recorded late (268 of 268).
+- Change: server/lateCancel.mjs and unbook-class in server/api.mjs. The server reads the class time from Mindbody (never the browser's) and sends LateCancel true inside 12 hours. If the dialog said "free" and the 12-hour mark has passed since, it answers 409 LATE_CANCEL_CONFIRM and cancels nothing. If the class time can't be read, the cancel goes through free. Guest cancels stay free.
+- Setup in Vercel (Rami): LATE_CANCEL_MODE = "test:<client id>" for one client, then "on". Unset or "off" means today's behavior and no extra Mindbody calls. When on: 1 extra Mindbody call per cancel.
+- UNPROVEN until the one-client test: that Mindbody charges the $20 for a late cancel sent this way, and that it applies monthly waivers.
+- MUST BE SOLVED BEFORE "on": Rami's rule is that pack holders pay $20 and keep the class credit. A Mindbody late cancel uses up the class (seen on one intro pass), and no documented Public API call was found that gives it back. Check for a Mindbody setting, or have the front desk return it.
+- Checks: npm test 368/368 (new tests/late-cancel.test.mjs), npm run build passes. Nothing was run against live Mindbody.
+- App impact: yes, prompt in the PR.
+
 ## Waitlists close 1 hour before class, 11 PM the night before for 6 and 7 AM — 2026-12-30 (PR open, not merged)
 - Owner: Claude, branch claude/project-thread-8jlc49, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go; merging also switches on the nightly job.
 - Why code is needed: Mindbody moves people off the waitlist itself, and its Waitlist Lock Window is one number for all classes (Mindbody's Booking & Sign-in Policies article). It was read as 60 minutes in Mindbody on 2026-12-30 (view only, nothing changed).

@@ -21,6 +21,7 @@ import { supportedMembershipQuote, membershipQuoteMatches, normalizeMindbodyCont
 import { clientCompletedClassCount, clientMilestones, handleFrontDeskRequest, hasFrontDeskSession } from "./frontDesk.mjs";
 import { handleAdvancedLabelRequest } from "./advancedLabel.mjs";
 import { handleLeaderboardRequest } from "./leaderboard.mjs";
+import { LATE_CANCEL_CONFIRM_MESSAGE, decideLateCancel } from "./lateCancel.mjs";
 
 function confirmedPurchaseTotal(result) {
   const candidate = result?.ShoppingCart?.GrandTotal ?? result?.GrandTotal;
@@ -1494,6 +1495,7 @@ return true;
               ClientId: String(redemption.guest_client_id),
               ClassId: classId,
               SendEmail: true,
+              // Guest passes are free, so a guest cancel never carries the late fee.
               LateCancel: false,
               Test: process.env.BOOKING_TEST_MODE === "true"
             }
@@ -1560,12 +1562,29 @@ return true;
         staffToken = await getMindbodyActionToken("class unbook");
       } catch (_) {}
 
+      const { late, needsConfirm } = await decideLateCancel({
+        clientId,
+        clientSaidLate: body.late,
+        lookupStart: async () => {
+          const data = await bookingRequest("/class/classes", {
+            ...(staffToken ? { token: staffToken } : {}),
+            params: { "request.classIds": String(classId), ...classLookupDateRange(), "request.schedulingWindow": "false" }
+          });
+          return firstListByKey(data, "Classes").find((item) => Number(item.Id) === classId)?.StartDateTime;
+        }
+      });
+
+      if (needsConfirm) {
+        sendJson(response, 409, { ok: false, code: "LATE_CANCEL_CONFIRM", message: LATE_CANCEL_CONFIRM_MESSAGE });
+        return true;
+      }
+
       const unbookBody = compactObject({
         ClientId: clientId,
         ClassId: classId,
         VisitId: visitId || undefined,
         SendEmail: true,
-        LateCancel: false,
+        LateCancel: late,
         Test: process.env.BOOKING_TEST_MODE === "true" ? true : undefined
       });
 
@@ -1576,7 +1595,7 @@ return true;
           body: unbookBody
         });
         invalidateLiveClasses();
-        sendJson(response, 200, { ok: true, data: result });
+        sendJson(response, 200, { ok: true, lateCancel: late, data: result });
       } catch (err) {
         const message = err.data?.Error?.Message || err.data?.Message || err.message || "Could not cancel this booking.";
         sendJson(response, err.status || 503, { ok: false, message });
