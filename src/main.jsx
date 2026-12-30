@@ -3695,6 +3695,9 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
                 <span>Use my account credit (${accountCredit.toFixed(2)} available)</span>
               </label>
             ) : null}
+            {creditSelected && !quoteState.loading && !totalConfirmed ? (
+              <p role="alert" className="form-status error">We can't confirm your total right now, so account credit can't be used. Untick it to pay by card, or try again in a few minutes.</p>
+            ) : null}
             {cardNeeded ? <div className="cart-payment">
               {cardsLoaded && savedCards.length > 0 ? (
                 <>
