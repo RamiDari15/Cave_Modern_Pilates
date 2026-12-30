@@ -29,7 +29,7 @@ export function isLateCancel(startDateTime, now = Date.now()) {
 }
 
 // kind: "unbook" (own booking), "guest" (guest pass booking), "waitlist".
-export function cancelConfirmCopy(kind, classItem = {}, now = Date.now()) {
+export function cancelConfirmCopy(kind, classItem = {}, now = Date.now(), forceLate = false) {
   const className = classItem.className || "this class";
   const when = [classItem.date, classItem.time ? `at ${classItem.time}` : ""].filter(Boolean).join(" ");
   const classLine = when ? `${className} on ${when}` : className;
@@ -62,7 +62,8 @@ export function cancelConfirmCopy(kind, classItem = {}, now = Date.now()) {
     };
   }
 
-  const late = isLateCancel(classItem.startDateTime, now);
+  // forceLate: the server says the 12-hour mark has passed, whatever this device's clock says.
+  const late = forceLate || isLateCancel(classItem.startDateTime, now);
   return {
     eyebrow: "Cancel booking",
     title: "Cancel your spot?",

@@ -20,8 +20,8 @@ test("the 12-hour line and failed lookups", async () => {
   const decide = (start, clientSaidLate) => decideLateCancel({ clientId: "42", clientSaidLate, env, now, lookupStart: async () => start });
   assert.deepEqual(await decide("2026-12-08T20:59:00", true), { late: true, needsConfirm: false });
   assert.deepEqual(await decide("2026-12-08T21:00:00", false), { late: false, needsConfirm: false });
-  assert.deepEqual(await decide("2026-12-08T20:59:00", false), { late: true, needsConfirm: true });
-  assert.deepEqual(await decide("2026-12-08T20:59:00", undefined), { late: true, needsConfirm: false });
+  assert.deepEqual(await decide("2026-12-08T20:59:00", false), { late: false, needsConfirm: true });
+  assert.deepEqual(await decide("2026-12-08T20:59:00", undefined), { late: false, needsConfirm: false });
   assert.deepEqual(await decide("2026-12-08T08:00:00", true), { late: true, needsConfirm: false });
   assert.deepEqual(await decide("", true), { late: false, needsConfirm: false });
   const failed = await decideLateCancel({ clientId: "42", env, now, lookupStart: async () => { throw new Error("down"); } });
@@ -88,14 +88,18 @@ test("unbook-class tells Mindbody when a cancel is late", async (t) => {
   });
 
   process.env.LATE_CANCEL_MODE = "on";
-  await t.test("on: 3 hours before is late, even if an older app sends nothing", async () => {
+  await t.test("on: 3 hours before is late once the client saw the warning", async () => {
     start = chicago(3);
-    for (const body of [{ late: true }, {}]) {
-      const result = await unbook(body);
-      assert.equal(result.body.lateCancel, true);
-      assert.equal(removals[0].LateCancel, true);
-      assert.equal(lookups, 1);
-    }
+    const result = await unbook({ late: true });
+    assert.equal(result.body.lateCancel, true);
+    assert.equal(removals[0].LateCancel, true);
+    assert.equal(lookups, 1);
+  });
+
+  await t.test("on: an older page or app that showed no warning is not charged", async () => {
+    const result = await unbook({});
+    assert.equal(result.status, 200);
+    assert.equal(removals[0].LateCancel, false);
   });
 
   await t.test("on: 20 hours before stays free, whatever the browser claims", async () => {

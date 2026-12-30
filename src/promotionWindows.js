@@ -68,3 +68,23 @@ export function isBlackFridayServiceReady(item) {
     // The intro is pinned by ID and $59 price; its Mindbody name doesn't have to say "unlimited".
     (expected[1] === null || Number(item.sessions) === expected[1]) && item.sellOnline !== false);
 }
+
+// New Year, New You: 25% off the first month of any regular membership.
+// The discount itself is a Mindbody promo code; the site only shows and charges
+// it after Mindbody returns the exact discounted schedule.
+export const NEW_YEAR_WINDOW = Object.freeze({
+  startsAt: Date.parse("2027-01-01T00:00:00-06:00"),
+  endsAt: Date.parse("2027-02-01T00:00:00-06:00")
+});
+export const NEW_YEAR_PROMO_CODE = "NYNM25";
+export const NEW_YEAR_PERCENT_OFF = 25;
+export const NEW_YEAR_LAST_DAY = "January 31";
+
+export function isNewYearOfferActive(now = Date.now()) {
+  return Number(now) >= NEW_YEAR_WINDOW.startsAt && Number(now) < NEW_YEAR_WINDOW.endsAt;
+}
+
+// True only for catalog items the server verified against Mindbody.
+export function hasNewYearOffer(item, now = Date.now()) {
+  return isNewYearOfferActive(now) && item?.kind === "contract" && item?.promotion?.code === NEW_YEAR_PROMO_CODE;
+}

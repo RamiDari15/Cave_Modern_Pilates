@@ -2,21 +2,56 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## New Year, New You: 25% off the first month — 2026-12-30 (PR #63, merged on Rami's go as 30308ee)
+- Owner: Claude, branch claude/project-thread-4ycgve, based on main 114529c. Ask: Hala via Rami. Rami's terms (2026-12-30): January 1 through January 31, 2027 Central, new members only. Merging needs Rami's go.
+- MINDBODY CODE: NYNM25, already created by the studio, viewed read-only on 2026-12-30: active, January 1-31, 2027, 25%, single use per client, online checkout allowed, discount on 1 autopay, limited to the six regular 3 and 12-month membership pricing options. Its live result can only be checked from January 1. Until Mindbody returns the exact discount the site shows no offer and sells at regular prices; it rechecks at most every 10 minutes during the window.
+- Change: NEW_YEAR_WINDOW and helpers (src/promotionWindows.js); sitewide bar, home section, /memberships intro and discounted cards (src/NewYearPromo.jsx, src/newYear.css, src/main.jsx); exact first-month percent check (server/contract-catalog.mjs); catalog and purchase (server/api.mjs). While the offer is live, signed-out new clients can buy on /memberships with the no-login checkout already used on /newbie.
+- New member = no active, paused (suspended) or upcoming membership at purchase time (one client-info read, 3 Mindbody calls, only on a membership purchase during the window). Past members qualify. If the contracts lookup fails, the discounted purchase is refused with no charge. Current members see and pay regular prices.
+- Checks: npm test 361/361 (new tests/new-year-offer.test.mjs, mocked Mindbody), npm run build passes, built site driven at 390px and 1280px with a mocked API for before, during and after the window, no promo code, new client, signed-in buyer and current member. Nothing was run against live Mindbody and nobody was charged.
+- Home section redesign (Rami, 2026-12-30): empty studio photo (assets/new-year-2027.webp, resized from the existing cave-newbie.jpg; Rami asked for no owner photo) beside the offer and first-month prices for both the 3 and 12-month plans. Viewed from 320px to 1600px. The 10px sideways overflow at 320px is the same with the offer off.
+- App: the catalog's firstPaymentAmountTotal and promotion fields carry the offer, and the purchase route applies it from the quote. Risk: the catalog shows the discount to everyone, so in an app that has not been updated a current member buying another membership is refused (no charge) and sent to the studio. See the app prompt in the PR.
+
+## Spend account credit at checkout — 2026-12-30 (PR #61, merged on Rami's go as 78e7cf5)
+- Owner: Claude, branch claude/project-thread-c4x91o, based on main 114529c. Rami chose this option for Hala's request that gift card money work at website checkout. Merging needs Rami's go.
+- How it works: staff move a gift card's value to the client's Mindbody account credit (Point of Sale). The cart then shows "Use my account credit"; a saved card covers any remainder in the same sale. Buy Now shows the credit and sends the client to the cart. The option is hidden when there is no credit.
+- Safety (server/api.mjs, src/accountCredit.js): the server re-reads the balance and the Mindbody total, caps credit at the balance, and refuses without charging if either can't be confirmed or the card amount differs from what the client was shown. Checkout without credit sends the same payment as before.
+- New route GET /api/client/account-credit (Vercel wrapper included). One extra Mindbody call when a signed-in client opens the cart or Buy Now, and one more only when credit is used.
+- Checks: npm test and npm run build pass (tests/account-credit-checkout.test.mjs is new); cart and Buy Now clicked through at 1280px and 390px with a mocked API.
+- UNPROVEN: no live Mindbody sale was made. The DebitAccount payment type and /client/clientaccountbalances come from published API details, so the first real use must be checked in Mindbody.
+- Limits: classes and packs only, not memberships. Two checkouts at the same moment could both read the same balance.
+- App impact: matching change needed (prompt in the PR).
+
+## Know your springs on Our Reformer — 2026-12-30 (PR #60, merged on Rami's go as 985610a)
+- Owner: Claude, branch claude/project-thread-uv99vl, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go.
+- Change: new last section on /meet-your-reformer using Hala's full-size image (assets/reformer-springs.jpg) with the weights as text beside it (src/reformerContent.json only, same layout as the other sections). An earlier drawn version on this branch was replaced.
+- Weights from Hala's graphic: Silver 4 lbs, White 6 lbs, Grey 8 lbs, Black 22 lbs, Blue 88 lbs. Rami confirmed Blue 88 on 2026-12-30. No other spring weights appear on the site.
+- Checks: npm test 350/350, npm run build passes. An independent tester passed the page at 320, 390, 820, 1280px and landscape phone (Chromium only, not the live site). The existing footer runs 4px wide at 320px, same as on main; not changed here.
+- App: match this section only if the app has a reformer guide.
+
+## Class-switch policy and Arms & Abs — 2026-12-29 (PR #57, merged on Rami's "merge" 2026-12-30)
+- Owner: Claude, branch claude/project-thread-kwc7jv, based on main ec2750d. Ask: Hala's Dec 24 email via Rami. Merging needs Rami's go.
+- Policy: Hala's sentence (switching class within 12 hours counts as a late cancellation, $20 fee unless a waiver is available) is CLASS_SWITCH_POLICY in src/studioPolicies.js, shown on /policies, in the FAQ "What happens if I late cancel?" and in the assistant's cancellation reply. Text only; no fee or booking logic changed.
+- Class: Arms & Abs (45 min) added to /class-types with Hala's description. The "All levels" and "Upper body & core" tags are Claude's, not Hala's.
+- Checks: npm test 350/350, npm run build passes; built /class-types, /policies and /faq viewed at 1280px and 390px with a mocked API. The assistant reply was not run. Rerun after merging main 1c7930c: tests and build pass.
+- Open: Arms & Abs was not in the live Mindbody class list or public schedule on 2026-12-29 (read through the live website API), so it can't be booked until it is added there. Older copy left alone: /policies says package holders forfeit the credit for a late cancel, while the FAQ says they pay $20; the assistant says 14 days' non-renewal notice, while the FAQ says 30.
+- App impact: matching text needed if the app has its own copy (prompt in the PR).
+
 ## Keep the Cave Countdown page with saved final standings — 2026-12-24 (PR #54, merged on Rami's "merge")
 
 Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).
 
 ## Website late cancels can carry the $20 fee — 2026-12-30 (PR open, not merged, switched off by default)
-- Owner: Claude, branch claude/project-thread-xxaalf, based on main 1c7930c. Rami chose "Prepare it for review" on 2026-12-30. Merging and switching on both need Rami's go.
+- Owner: Claude, branch claude/project-thread-xxaalf, updated from main 7632b47. Rami chose "Prepare it for review" on 2026-12-30. Merging and switching on both need Rami's go.
 - Problem (read only in Mindbody, 2026-12-30): the website always sent LateCancel false, so Mindbody recorded all 624 website cancels inside 12 hours since 2026-06-30 as early, with no fee. Cancels made in Mindbody itself were recorded late (268 of 268).
-- Change: server/lateCancel.mjs and unbook-class in server/api.mjs. The server reads the class time from Mindbody (never the browser's) and sends LateCancel true inside 12 hours. If the dialog said "free" and the 12-hour mark has passed since, it answers 409 LATE_CANCEL_CONFIRM and cancels nothing. If the class time can't be read, the cancel goes through free. Guest cancels stay free.
+- Change: server/lateCancel.mjs and unbook-class in server/api.mjs. The server reads the class time from Mindbody (never the browser's) and sends LateCancel true inside 12 hours. If the dialog said "free" and the 12-hour mark has passed since, it answers 409 LATE_CANCEL_CONFIRM, cancels nothing, and the page reopens the dialog with the late warning. An older page or app that sends no "late" value stays free, because its client may not have been warned. If the class time can't be read, the cancel goes through free. Guest cancels stay free.
 - Setup in Vercel (Rami): LATE_CANCEL_MODE = "test:<client id>" for one client, then "on". Unset or "off" means today's behavior and no extra Mindbody calls. When on: 1 extra Mindbody call per cancel.
 - UNPROVEN until the one-client test: that Mindbody charges the $20 for a late cancel sent this way, and that it applies monthly waivers.
 - MUST BE SOLVED BEFORE "on": Rami's rule is that pack holders pay $20 and keep the class credit. A Mindbody late cancel uses up the class (seen on one intro pass), and no documented Public API call was found that gives it back. Check for a Mindbody setting, or have the front desk return it.
-- Checks: npm test 368/368 (new tests/late-cancel.test.mjs), npm run build passes. Nothing was run against live Mindbody.
+- Checks: npm test 396/396 on main 7632b47 plus this change (new tests/late-cancel.test.mjs), npm run build passes. Nothing was run against live Mindbody.
 - App impact: yes, prompt in the PR.
 
 ## Waitlists close 1 hour before class, 11 PM the night before for 6 and 7 AM — 2026-12-30 (PR open, not merged)
+## Waitlists close 1 hour before class, 11 PM the night before for 6 and 7 AM — 2026-12-30 (PR #62, merged on Rami's go as 1c7930c; per the waitlist thread: production deployment 8958830056 on cave-modern-pilates-stet, live pages and class list checked, CRON_SECRET confirmed set)
 - Owner: Claude, branch claude/project-thread-8jlc49, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go; merging also switches on the nightly job.
 - Why code is needed: Mindbody moves people off the waitlist itself, and its Waitlist Lock Window is one number for all classes (Mindbody's Booking & Sign-in Policies article). It was read as 60 minutes in Mindbody on 2026-12-30 (view only, nothing changed).
 - Change: src/waitlist.js holds the cutoff rule (class starts before 8 AM: 11 PM the night before; otherwise 1 hour before). join-waitlist returns 409 WAITLIST_CLOSED after it, /api/mindbody/classes returns canWaitlist false and status "Full" plus new waitlistClosed and waitlistClosesAt, /schedule shows "Waitlist Closed", and the join message states the cutoff. Open spots can still be booked.
@@ -39,6 +74,16 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Change: new /join page (JoinPage in src/main.jsx, join.html, vite.config.js). The popup's form is now a shared component, CaveUpdatesForm, used by both the popup and /join. Same Klaviyo lists (email St7Lbx, SMS VAdfe9), same separate consent boxes and wording; the number stays optional. /sms is unchanged and still texts only. Hidden from search like /sms.
 - Checks: npm test 350/350, npm run build passes, built page driven at 390px and 1280px with Klaviyo mocked: consent and phone errors, failed save then retry, email only, email plus text, and the footer popup. No real Klaviyo signup was made.
 - No app change needed: this is a web signup page that posts to Klaviyo.
+
+## Four new FAQs from Hala — 2026-12-30 (PR #64, merged on Rami's go)
+- Owner: Claude, branch claude/project-thread-texij2, based on main 114529c. Ask: Hala via Rami. Release: the combined-test thread.
+- PR #62, which the waitlist answer depends on, is merged (1c7930c). Rami approved putting this PR live on 2026-12-30.
+- Change (FAQ_ITEMS in src/main.jsx): switching class times or coming off a waitlist, how the waitlist works, arriving late, and reply times. Hala's wording, except the waitlist question's typo ("when does it stop adding clients?"). The same text feeds the FAQ search data for Google.
+- Checks: npm test 375/375 and npm run build pass on main 78e7cf5 plus this branch. Independent testers passed /faq, /policies, the cancel pop-up and the assistant reply on earlier drafts at 390px and 1280px (Chromium, mocked API). Not tested: live site, Mindbody fee charging, Safari.
+- Late cancel rule, confirmed by Rami (2026-12-30): drop-in guests, class pack holders and members pay $20; pack holders keep the class credit. The FAQ already said this; /policies and the assistant said pack holders lose the credit and now match (LATE_CANCEL_POLICY in src/studioPolicies.js). No-show rules are unchanged.
+- New Late Arrival Policy section on /policies (Rami's yes), same text as the FAQ (LATE_ARRIVAL_POLICY); the assistant's policy reply gives its first paragraph.
+- Display text only: nothing here changes what Mindbody charges or deducts.
+- App: match the four FAQs and the late-cancel and late-arrival rules if the app has its own copy.
 
 ## Coordination
 - Last release (2026-12-22, on Rami's go): PRs #51 (d702144), #50 (d31da9b), #52 (e389dc7), merged one at a time; then PR #44 (f1ce072) the same day. Open work: one class per day except Cave Stretch (claude/project-thread-ewdoxr), PR #42 open, waiting on Rami. Also: no-login checkout for the $65 intro on /newbie (claude/project-thread-yoxe0r), PR open, waiting on Rami's review. Also: cut Mindbody API calls (claude/project-thread-aqnqje), PR open, waiting on Rami's review. Also: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.

@@ -96,6 +96,14 @@ const CLASSES = [
       "A 50-minute reformer class focused on your glutes and core. Expect slow, controlled movements that challenge your glutes, holds that fire up your abs, and exercises that bring both together. You’ll build strength and stability with the low-impact, high-intensity style you know from Cave Signature."
   },
   {
+    name: "Arms & Abs",
+    minutes: 45,
+    level: "All levels",
+    focus: "Upper body & core",
+    description:
+      "Arms & Abs is a 45-minute reformer class focused on upper-body and core strength. Expect slow, controlled arm work and targeted ab exercises that challenge your stability and keep your muscles under tension. You’ll work your shoulders, biceps, triceps, and deep core with Cave’s signature low-impact, high-intensity approach."
+  },
+  {
     name: "Yalla Move x Cave",
     minutes: 50,
     level: "All levels",

@@ -22,9 +22,11 @@ export async function decideLateCancel({ clientId, clientSaidLate, lookupStart, 
     console.warn("[late-cancel] class time lookup failed, cancelling without a fee:", error.message);
   }
   if (!start) return { late: false, needsConfirm: false };
-  const late = isLateCancel(start, now);
-  // The dialog promised a free cancel but the 12-hour mark passed since: ask again.
-  return { late, needsConfirm: late && clientSaidLate === false };
+  if (!isLateCancel(start, now)) return { late: false, needsConfirm: false };
+  // Only a client who was shown the late warning is charged. "false" means the
+  // dialog promised a free cancel but the 12-hour mark has passed: ask again.
+  // An older page or app that sends nothing can't ask again, so it stays free.
+  return { late: clientSaidLate === true, needsConfirm: clientSaidLate === false };
 }
 
 export const LATE_CANCEL_CONFIRM_MESSAGE =

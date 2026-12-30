@@ -1,6 +1,7 @@
 import blackFridayBubble from "../assets/black-friday-bubble-source.png";
 import blackFridayImage from "../assets/black-friday-sale.png";
 import BlackFridayPage from "./BlackFridayPage.jsx";
+import { splitAccountCredit } from "./accountCredit.js";
 import { BlackFridayCategoryCallout, BlackFridayCompactBand, BlackFridayHomeBand } from "./BlackFridayPromo.jsx";
 import { isClassVisible } from "./scheduleVisibility.js";
 import { cancelConfirmCopy } from "./cancelConfirm.js";
@@ -21,12 +22,13 @@ import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { Clock, UserRound, Bot, CalendarDays, ChevronLeft, ChevronRight, Gift, Instagram, Menu, MessageCircle, Minus, Plus, Search, Send, X } from "lucide-react";
 import { FALLBACK_CACHE } from "./studioCache";
-import { NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
+import { CLASS_SWITCH_POLICY, LATE_ARRIVAL_POLICY, LATE_CANCEL_POLICY, NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
 import { getGuestPassPeriod, guestBookingBlockReason } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
 import { isMemberEarlyReleaseWindow } from "./scheduleRelease.js";
-import { BLACK_FRIDAY_WINDOW, isBlackFridayOffer, isBlackFridaySaleActive, isBlackFridayVisible, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible, isOctoberBuyThreeGetOnePackage, withoutOctoberBuyThreeGetOnePackage } from "./promotionWindows";
+import { NewYearAnnouncement, NewYearHomeBand, NewYearMembershipIntro, money, newYearBilling, newYearOffers, withoutNewYearOffer } from "./NewYearPromo.jsx";
+import { NEW_YEAR_PERCENT_OFF, NEW_YEAR_WINDOW, hasNewYearOffer, isNewYearOfferActive, BLACK_FRIDAY_WINDOW, isBlackFridayOffer, isBlackFridaySaleActive, isBlackFridayVisible, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible, isOctoberBuyThreeGetOnePackage, withoutOctoberBuyThreeGetOnePackage } from "./promotionWindows";
 import {
   getCaveUpdatesPreferences,
   normalizeKlaviyoPhone,
@@ -269,7 +271,8 @@ const FAQ_ITEMS = [
     category: "Booking",
     question: "What happens if I late cancel?",
     answer: [
-      "Drop-in guests, package holders, and members will be charged a $20 late cancellation fee if the cancellation is made within 12 hours of your scheduled class.",
+      LATE_CANCEL_POLICY,
+      CLASS_SWITCH_POLICY,
       "Unlimited members receive 1 complimentary late-cancellation waiver each month. Unlimited members on a 12-month commitment receive 2 complimentary late-cancellation waivers each month.",
       "Once the monthly waivers have been used, each additional late cancellation will result in a $20 late cancellation fee."
     ]
@@ -279,6 +282,40 @@ const FAQ_ITEMS = [
     category: "Booking",
     question: "What happens if I no-show a class?",
     answer: NO_SHOW_POLICY_PARAGRAPHS
+  },
+  {
+    id: "switch-class",
+    category: "Booking",
+    question: "Can I switch class times or cancel my original reservation if I get off the waitlist for another class without being charged a late cancellation fee?",
+    answer: [
+      "No. Switching to a different class time within the 12-hour cancellation window will still result in a $20 late cancellation fee, regardless of whether you booked the new class directly or were moved off a waitlist. Attending another class on the same day does not exempt you from this fee, as your original reservation held a spot that could have been available to another client.",
+      "We strongly recommend avoiding joining another class waitlist if you already have a reservation within the 12-hour cancellation window. Any applicable membership fee waivers will still be honored."
+    ]
+  },
+  {
+    id: "waitlist",
+    category: "Booking",
+    question: "How does the waitlist work, and when does it stop adding clients?",
+    answer: [
+      "If a spot becomes available in a fully booked class, clients on the waitlist will automatically be moved into the class in the order they joined. The waitlist will continue moving until one hour before the scheduled class start time.",
+      "Early Morning Exception: For our 6:00 AM and 7:00 AM classes, the waitlist will stop automatically adding clients at 11:00 PM the night before.",
+      "It is your responsibility to monitor your reservations and waitlist status. Once you are moved off the waitlist and into a class, all standard late cancellation and no-show policies apply. If you are no longer able to attend a class, please remove yourself from the waitlist to avoid any applicable fees."
+    ]
+  },
+  {
+    id: "late-arrival",
+    category: "Studio Policy",
+    question: "What happens if I arrive late to class?",
+    answer: LATE_ARRIVAL_POLICY
+  },
+  {
+    id: "response-time",
+    category: "Studio Policy",
+    question: "How long does it take to receive a response from Cave Modern Pilates?",
+    answer: [
+      "Please allow 24–48 hours for our team to respond to missed calls, text messages, and emails. We appreciate your patience as we work to assist each client.",
+      "If you have any questions or concerns regarding your membership, account, or studio policies, please email us at support@cavemodernpilates.com, and a member of our team will be happy to assist you."
+    ]
   },
   {
     id: "membership-classes",
@@ -859,7 +896,7 @@ function useClientSession() {
 function App() {
   const [, refreshSaleWindow] = useState(0);
   useEffect(() => {
-    const timers = Object.values(BLACK_FRIDAY_WINDOW).map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refreshSaleWindow(value => value + 1), delay + 20) : null; });
+    const timers = [...Object.values(BLACK_FRIDAY_WINDOW), ...Object.values(NEW_YEAR_WINDOW)].map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refreshSaleWindow(value => value + 1), delay + 20) : null; });
     const refresh = () => refreshSaleWindow(value => value + 1);
     window.addEventListener("focus", refresh);
     return () => { timers.forEach(clearTimeout); window.removeEventListener("focus", refresh); };
@@ -875,6 +912,9 @@ function App() {
   const promoHiddenPage = ["login", "signup", "sms", "join", "terms", "policies", "black-friday"].includes(page);
   const blackFridayLive = isBlackFridaySaleActive();
   const showBlackFridayPromo = blackFridayLive && !promoHiddenPage;
+  const newYearItems = isNewYearOfferActive() ? newYearOffers(promoCatalog.memberships) : [];
+  // The $65 intro keeps the bar on /newbie, where its ads land.
+  const showNewYearBar = newYearItems.length > 0 && !promoHiddenPage && !["newbie", "memberships"].includes(page);
   const showIntroPromo = !blackFridayLive && Boolean(introOffer) && !promoHiddenPage;
 
   useEffect(() => {
@@ -922,7 +962,7 @@ function App() {
   }, []);
 
   const bookingUrl = cleanInternalUrl(cache.booking?.scheduleUrl, ROUTES.schedule);
-  const shellClass = `app-shell${isInterior ? " interior" : ""}${showIntroPromo || showBlackFridayPromo ? " has-intro-promo" : ""}${blackFridayLive ? " black-friday-live" : ""}`;
+  const shellClass = `app-shell${isInterior ? " interior" : ""}${(showIntroPromo && !(newYearItems.length && page === "memberships")) || showBlackFridayPromo || showNewYearBar ? " has-intro-promo" : ""}${blackFridayLive ? " black-friday-live" : ""}`;
 
   return (
     <div className={shellClass}>
@@ -930,7 +970,7 @@ function App() {
         <span className="black-friday-announcement-badge">Black Friday</span>
         <span className="black-friday-announcement-copy"><strong>The Cave Intro $59 · 14 days unlimited</strong><span className="black-friday-announcement-detail"> · pack &amp; membership deals · ends Dec 4</span></span>
         <span className="intro-announcement-link">Shop the sale <span aria-hidden="true">↗</span></span>
-      </a> : showIntroPromo ? <a className="intro-announcement" href={`${ROUTES.newbie}?offer=intro`}><span>New here? <strong>14 days unlimited · {compactPrice(introOffer.price)}</strong></span><span className="intro-announcement-link">Get the intro <span aria-hidden="true">↗</span></span></a> : null}
+      </a> : showNewYearBar ? <NewYearAnnouncement href={ROUTES.memberships} /> : showIntroPromo && !(newYearItems.length && page === "memberships") ? <a className="intro-announcement" href={`${ROUTES.newbie}?offer=intro`}><span>New here? <strong>14 days unlimited · {compactPrice(introOffer.price)}</strong></span><span className="intro-announcement-link">Get the intro <span aria-hidden="true">↗</span></span></a> : null}
       <Header
         activePage={page}
         bookingUrl={bookingUrl}
@@ -950,6 +990,7 @@ function App() {
           isSessionLoading={isSessionLoading}
           cacheLoading={cacheLoading}
           introOffer={introOffer}
+          newYearItems={newYearItems}
         />
       </main>
       {showIntroPromo && !["home", "newbie"].includes(page) ? <IntroPromoFeature offer={introOffer} compact /> : null}
@@ -1181,7 +1222,7 @@ function Header({ activePage, clientSession, isScrolled, menuOpen, onMenuToggle,
   );
 }
 
-function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSessionLoading, cacheLoading, introOffer }) {
+function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSessionLoading, cacheLoading, introOffer, newYearItems = [] }) {
   const cart = useCart();
   if (page === "black-friday") return <BlackFridayShop store={cache.store || {}} memberships={cache.memberships || []} clientSession={clientSession} setClientSession={setClientSession} isSessionLoading={isSessionLoading} cart={cart} />;
 
@@ -1249,7 +1290,7 @@ function Page({ page, cache, bookingUrl, clientSession, setClientSession, isSess
     return <PoliciesPage />;
   }
 
-  return <HomePage memberships={cache.memberships || []} store={cache.store || {}} bookingUrl={bookingUrl} introOffer={introOffer} />;
+  return <HomePage memberships={cache.memberships || []} store={cache.store || {}} bookingUrl={bookingUrl} introOffer={introOffer} newYearItems={newYearItems} />;
 }
 
 function JoinPage({ clientSession }) {
@@ -1385,7 +1426,7 @@ function IntroPromoFeature({ offer, compact = false }) {
   </section></div>;
 }
 
-function HomePage({ memberships, store, bookingUrl, introOffer }) {
+function HomePage({ memberships, store, bookingUrl, introOffer, newYearItems = [] }) {
   const pricingPreview = getHomePricingPreview(store, memberships);
 
   return (
@@ -1404,6 +1445,7 @@ function HomePage({ memberships, store, bookingUrl, introOffer }) {
       </section>
 
       {isBlackFridaySaleActive() ? <BlackFridayHomeBand /> : null}
+      {newYearItems.length ? <NewYearHomeBand offers={newYearItems} href={ROUTES.memberships} /> : null}
       <div className="home-member-perks"><MembershipPerks /></div>
       <ComingUp />
       {introOffer && !isBlackFridaySaleActive() ? <IntroPromoFeature offer={introOffer} /> : null}
@@ -1705,7 +1747,15 @@ function PoliciesPage() {
       <section className="policy-section section page-section">
         <div className="policy-copy">
           <h2>Cancellation Policy</h2>
-          <p>Reservations canceled less than twelve hours before class are treated as late cancellations. Package holders forfeit the reserved class credit.</p>
+          <p>Reservations canceled less than twelve hours before class are treated as late cancellations.</p>
+          <p>{LATE_CANCEL_POLICY}</p>
+          <p>{CLASS_SWITCH_POLICY}</p>
+        </div>
+        <div className="policy-copy" id="late-arrival-policy">
+          <h2>Late Arrival Policy</h2>
+          {LATE_ARRIVAL_POLICY.map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
         </div>
         <div className="policy-copy" id="no-show-policy">
           <h2>No-Show Policy</h2>
@@ -1772,7 +1822,7 @@ function usePricingCatalog(store, memberships) {
     // tab refreshes only once that copy is older than 10 minutes, and a sale
     // boundary still forces a fresh read.
     refresh();
-    const boundaryTimers = Object.values(BLACK_FRIDAY_WINDOW).map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refresh(true), delay + 50) : null; });
+    const boundaryTimers = [...Object.values(BLACK_FRIDAY_WINDOW), ...Object.values(NEW_YEAR_WINDOW)].map(at => { const delay = at - Date.now(); return delay > 0 && delay < 2147483647 ? window.setTimeout(() => refresh(true), delay + 50) : null; });
     const onFocus = () => refresh();
     window.addEventListener("focus", onFocus);
     return () => {
@@ -2188,6 +2238,23 @@ function useSavedCards(clientSession) {
   return { cards, loaded, refresh: () => setRefreshTick((n) => n + 1) };
 }
 
+// Credit on the client's studio account, such as a gift card the desk loaded.
+// Read only while a checkout is open, to keep Mindbody calls down.
+function useAccountCredit(enabled) {
+  const [accountCredit, setAccountCredit] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let isMounted = true;
+    apiRequest("/api/client/account-credit")
+      .then((data) => { if (isMounted) setAccountCredit(Number(data.accountCredit) || 0); })
+      .catch(() => {});
+    return () => { isMounted = false; };
+  }, [enabled]);
+
+  return [accountCredit, setAccountCredit];
+}
+
 function AddCardForm({ clientSession, onSuccess, onCancel }) {
   const emptyForm = { number: "", expiry: "", cardHolder: "", address: "", city: "", state: "", postalCode: "" };
   const [form, setForm] = useState(emptyForm);
@@ -2523,8 +2590,9 @@ function NewClientCheckout({ item, returnTo, onClose, onCreated }) {
       <div className="purchase-modal new-client-checkout">
         <div className="purchase-modal-header">
           <div>
-            <p className="purchase-modal-price">{item.price}{item.kind === "contract" ? <small className="pricing-price-period">per month</small> : null}</p>
+            <p className="purchase-modal-price">{hasNewYearOffer(item) ? money(item.firstPaymentAmountTotal) : item.price}{item.kind === "contract" ? <small className="pricing-price-period">{hasNewYearOffer(item) ? "first month" : "per month"}</small> : null}</p>
             <h3 className="purchase-modal-name" id="new-client-checkout-title">{item.name}</h3>
+            {hasNewYearOffer(item) ? <p className="payment-safe-note">{newYearBilling(item)}</p> : null}
             {isAnyClassPack(item) ? <p className="payment-safe-note">{classPackExpiryText(item)}</p> : null}
           </div>
           <button className="cart-close" type="button" onClick={onClose} disabled={isSubmitting} aria-label="Close"><X size={20} strokeWidth={1.7} /></button>
@@ -2562,10 +2630,11 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
   const groups = usePricingCatalog(store, memberships);
   // New clients on the new-client pages (where intro ads land) buy without a
   // Mindbody login: name, email, phone and waiver, then the card + pay step.
-  const newClientCheckout = category.key === "newbie" && typeof setClientSession === "function";
+  const newYearLive = category.key === "memberships" && isNewYearOfferActive() && newYearOffers(groups.memberships).length > 0;
+  const newClientCheckout = (category.key === "newbie" || newYearLive) && typeof setClientSession === "function";
   const signedOut = !isSessionLoading && !clientSession?.signedIn;
   const [checkoutItem, setCheckoutItem] = useState(null);
-  const [pendingBuy, setPendingBuy] = useState(() => newClientCheckout ? new URLSearchParams(window.location.search).get("buy") || "" : "");
+  const [pendingBuy, setPendingBuy] = useState(() => category.key === "newbie" || (category.key === "memberships" && isNewYearOfferActive()) ? new URLSearchParams(window.location.search).get("buy") || "" : "");
   const clearPendingBuy = () => {
     setPendingBuy("");
     const url = new URL(window.location.href);
@@ -2604,6 +2673,7 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
     else cart.addItem(introPack);
   };
   const [activeMemberships, setActiveMemberships] = useState([]);
+  const [isCurrentMember, setIsCurrentMember] = useState(false);
   const { cards: savedCards, loaded: cardsLoaded, refresh: refreshCards } = useSavedCards(clientSession);
   const totalQty = cart ? cart.items.reduce((n, i) => n + i.quantity, 0) : 0;
 
@@ -2612,13 +2682,16 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
 
     if (category.key !== "memberships" || !clientSession?.signedIn) {
       setActiveMemberships([]);
+      setIsCurrentMember(false);
       return () => { mounted = false; };
     }
 
     // Only contracts are needed here: skip the schedule and reward reads.
     apiRequest("/api/client/dashboard?schedule=0&rewards=0")
       .then((data) => {
-        if (mounted) setActiveMemberships(Array.isArray(data?.contracts) ? data.contracts : []);
+        if (!mounted) return;
+        setActiveMemberships(Array.isArray(data?.contracts) ? data.contracts : []);
+        setIsCurrentMember(Boolean(data?.contracts?.length || data?.eligibility?.upcomingMemberships?.length || data?.eligibility?.hasSuspendedMembership));
       })
       .catch(() => {
         if (mounted) setActiveMemberships([]);
@@ -2634,6 +2707,7 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
         {isIntroOffer ? <p className="intro-offer-eyebrow">NEW CLIENT PROMO</p> : null}
         <h1>{showOctoberOnly ? "Buy 3, Get 1 Free" : isIntroOffer ? "14 days. Unlimited Cave." : category.title}</h1>
         {showOctoberOnly ? <a className="october-offer-all-link" href={ROUTES.classPacks}>See all class packs</a> : null}
+        {newYearLive && !isCurrentMember ? <NewYearMembershipIntro signedOut={signedOut} /> : null}
         {category.key === "memberships" ? <MembershipPerks /> : null}
         {category.key === "privateSessions" ? <p className="private-sessions-intro">One-on-one instruction, with time and attention focused on you.</p> : null}
         {isIntroOffer ? (
@@ -2657,7 +2731,7 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
             {items.map((item) => (
               <PricingCard
                 key={`${item.kind}-${item.id}`}
-                item={item}
+                item={isCurrentMember ? withoutNewYearOffer(item) : item}
                 category={isIntroOffer ? { ...category, introOffer: true, href: `${ROUTES.newbie}?offer=intro` } : category}
                 isCurrentMembership={category.key === "memberships" && activeMemberships.some((membership) => membershipsMatch(item, membership))}
                 savedCards={savedCards}
@@ -3073,9 +3147,12 @@ function PricingCard({ item, category, savedCards, cardsLoaded, clientSession, o
   const blackFridayBilling = isContract && isBlackFridayOffer(item) && Number.isFinite(item.firstPaymentAmountTotal)
     ? `${item.firstPaymentAmountTotal === 0 ? "First month free" : `$${item.firstPaymentAmountTotal.toFixed(2)} for your first month`}. Then ${item.price}/month for the remaining ${item.numberOfAutopays - 1} months. ${item.commitmentMonths}-month commitment.`
     : null;
+  const newYearOffer = hasNewYearOffer(item);
   const membershipPromoEligible = isContract && ["120", "104", "122"].includes(String(item.id)) && isBlackFridaySaleActive();
   const membershipPromoVerified = membershipPromoEligible && Number.isFinite(item.recurringPaymentAmountTotal) && Number.isFinite(item.firstPaymentAmountTotal) && Math.abs(Number(item.recurringPaymentAmountTotal) - Number(item.firstPaymentAmountTotal) - 30) < 0.01;
   const promoEligible = !isContract && isAnyClassPack(item);
+  // Account credit is spent in the cart, so Buy Now points clients there.
+  const [accountCredit] = useAccountCredit(showModal && !isContract && Boolean(onAddToCart) && Boolean(clientSession?.signedIn));
   const itemAmount = moneyValue(item.price);
   const discountedAmount = appliedPromo && promoEligible ? itemAmount * 0.85 : itemAmount;
   const titleLines = category.key === "privateSessions" ? [item.sessions === 1 ? "Single Session" : `${item.sessions} Session Pack`] : category.introOffer ? ["14 days unlimited"] : pricingTitleLines(item, category);
@@ -3098,7 +3175,7 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
     setCardFormDismissed(false);
     setNewCardLastFour("");
     setPromoInput(membershipPromoEligible ? "SAVE30" : "");
-    setAppliedPromo(membershipPromoVerified ? "SAVE30" : "");
+    setAppliedPromo(newYearOffer ? item.promotion.code : membershipPromoVerified ? "SAVE30" : "");
     setPromoState(membershipPromoVerified ? { type: "success", message: "SAVE30 applied — $30 off your first month. Included in the amount due today." } : { type: "", message: "" });
     setShowModal(true);
   };
@@ -3245,12 +3322,13 @@ const payload = isContract
           {isCurrentMembership ? <span className="pricing-current-badge">Your current membership</span> : null}
           {item.isNewbiePromo ? <span className="pricing-badge">New Client</span> : null}
           <p className="pricing-card-price">
-            {item.price || "Ask studio"}
-            {category.key === "memberships" && item.price ? <small className="pricing-price-period">per month</small> : null}
+            {newYearOffer ? money(item.firstPaymentAmountTotal) : item.price || "Ask studio"}
+            {category.key === "memberships" && item.price ? <small className="pricing-price-period">{newYearOffer ? `first month (${NEW_YEAR_PERCENT_OFF}% off)` : "per month"}</small> : null}
           </p>
           <h3>{titleLines.map((line) => <span key={line}>{line}</span>)}</h3>
           {category.introOffer ? <p className="pricing-card-desc">Unlimited reformer classes. New clients only.</p> : cardDescription ? <p className="pricing-card-desc">{cardDescription}</p> : null}
           {blackFridayBilling ? <p className="pricing-card-desc">{blackFridayBilling}</p> : null}
+          {newYearOffer ? <p className="ny-then">Then {money(item.recurringPaymentAmountTotal)} per month</p> : null}
           {details?.waiverAllowance ? <p className="pricing-card-perks"><strong>Monthly waivers</strong>{details.waiverAllowance}</p> : null}
           {category.key === "classPacks" ? (
   <p className="pricing-card-expiry">{classPackExpiryText(item)}</p>
@@ -3307,6 +3385,7 @@ const payload = isContract
             <dl className="membership-details-grid">
               <div><dt>Classes</dt><dd>{details.classes}</dd></div>
               <div><dt>Billing Frequency</dt><dd>{details.billing}</dd></div>
+              {newYearOffer ? <div className="membership-details-wide"><dt>New Year, New You</dt><dd>{newYearBilling(item)} New members only.</dd></div> : null}
               <div><dt>Commitment</dt><dd>{details.commitment}</dd></div>
               <div><dt>Guest Allowance</dt><dd>{details.guestAllowance}</dd></div>
               <div><dt>Class Rollover</dt><dd>{details.rollover}</dd></div>
@@ -3344,8 +3423,8 @@ const payload = isContract
                 <p className="purchase-modal-price">
                   {appliedPromo && promoEligible && itemAmount > 0
                     ? `$${discountedAmount.toFixed(2)}`
-                    : (item.price || "Ask studio")}
-                  {category.key === "memberships" && item.price ? <small className="pricing-price-period">per month</small> : null}
+                    : newYearOffer ? money(item.firstPaymentAmountTotal) : (item.price || "Ask studio")}
+                  {category.key === "memberships" && item.price ? <small className="pricing-price-period">{newYearOffer ? "first month" : "per month"}</small> : null}
                 </p>
                 <h3 className="purchase-modal-name">{titleLines.join(" · ")}</h3>
                 {category.key === "classPacks" || isAnyClassPack(item) ? <p className="payment-safe-note">{classPackExpiryText(item)}</p> : null}
@@ -3355,6 +3434,8 @@ const payload = isContract
 
             {blackFridayBilling ? <p className="payment-safe-note">${item.firstPaymentAmountTotal.toFixed(2)} due today. {blackFridayBilling}</p> : null}
 
+            {newYearOffer && buyState.type !== "success" ? <p className="ny-checkout"><strong>{money(item.firstPaymentAmountTotal)} due today</strong>New Year, New You, {NEW_YEAR_PERCENT_OFF}% off applied. {newYearBilling(item)}</p> : null}
+
             {buyState.type === "success" ? (
               <div className="purchase-modal-success">
                 <p className="form-status success">{buyState.message}</p>
@@ -3363,7 +3444,15 @@ const payload = isContract
               </div>
             ) : (
               <>
-                {promoEligible || isContract ? (
+                {accountCredit > 0 ? (
+                  <div className="payment-safe-box">
+                    <p className="payment-safe-note"><strong>You have ${accountCredit.toFixed(2)} of account credit.</strong></p>
+                    <button className="payment-add-card" type="button" disabled={isLoading} onClick={() => { setShowModal(false); onAddToCart(); }}>
+                      Use Credit in Cart
+                    </button>
+                  </div>
+                ) : null}
+                {promoEligible || (isContract && !newYearOffer) ? (
                   <div className="payment-safe-box">
                     <label className="payment-safe-field">
                       <span>Promo code</span>
@@ -3498,6 +3587,8 @@ function CartDrawer({ cart, clientSession, savedCards, cardsLoaded, onCardAdded 
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState("");
   const [promoState, setPromoState] = useState({ type: "", message: "" });
+  const [accountCredit, setAccountCredit] = useAccountCredit(Boolean(clientSession?.signedIn));
+  const [useCredit, setUseCredit] = useState(false);
   const closeTimerRef = React.useRef(null);
 
   useEffect(() => {
@@ -3530,6 +3621,12 @@ function CartDrawer({ cart, clientSession, savedCards, cardsLoaded, onCardAdded 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartItemsKey, clientSession?.signedIn, appliedPromo]);
 
+  // Credit is only offered on a total Mindbody has confirmed.
+  const totalConfirmed = !quoteState.loading && Boolean(cartItemsKey) && quoteState.verifiedKey === cartItemsKey;
+  const creditSelected = useCredit && accountCredit > 0;
+  const { creditApplied, cardAmount } = splitAccountCredit(quoteState.grandTotal, creditSelected ? accountCredit : 0);
+  const cardNeeded = cardAmount > 0;
+
 const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
   ? manualLastFour
   : selectedCard;
@@ -3557,19 +3654,23 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
 
   const handleCheckout = async () => {
     const lastFour = effectiveLastFour.replace(/\D/g, "");
-    if (!/^\d{4}$/.test(lastFour)) {
+    if (cardNeeded && !/^\d{4}$/.test(lastFour)) {
       setCheckoutState({ type: "error", message: savedCards.length ? "Please select a saved card." : "Enter the last 4 digits of your card." });
       return;
     }
     setCheckoutState({ type: "loading", message: "Processing payment..." });
     const trackingEventId = newTrackingEventId();
     try {
-      const result = await apiRequest("/api/cart/checkout", { method: "POST", body: { items: cart.items, storedCardLastFour: lastFour, trackingEventId, ...(appliedPromo ? { promoCode: appliedPromo } : {}) } });
+      const result = await apiRequest("/api/cart/checkout", { method: "POST", body: { items: cart.items, ...(cardNeeded ? { storedCardLastFour: lastFour } : {}), ...(creditSelected ? { useAccountCredit: true, expectedCardAmount: cardAmount } : {}), trackingEventId, ...(appliedPromo ? { promoCode: appliedPromo } : {}) } });
       trackConversionReceipt(result.tracking, clientSession?.user?.email);
-      setCheckoutState({ type: "success", message: "Purchase complete!" });
+      setCheckoutState({ type: "success", message: result.creditApplied > 0 ? `Purchase complete! $${result.creditApplied.toFixed(2)} of account credit was used.` : "Purchase complete!" });
       cart.clear();
     } catch (err) {
       if (err.loginUrl) { window.location.href = err.loginUrl; return; }
+      if (err.data?.code === "ACCOUNT_CREDIT_CHANGED") {
+        setAccountCredit(Number(err.data.accountCredit) || 0);
+        setQuoteState((s) => ({ ...s, grandTotal: err.data.grandTotal ?? s.grandTotal }));
+      }
       setCheckoutState({ type: "error", message: friendlyApiErrorMessage(err, "Checkout failed. Please try again.") });
     }
   };
@@ -3606,7 +3707,15 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
           {quoteState.loading ? (
             <p className="cart-total-loading">Calculating...</p>
           ) : (
-            <div className="cart-total-row"><span>Total</span><strong>${quoteState.grandTotal.toFixed(2)}</strong></div>
+            <>
+              <div className="cart-total-row"><span>Total</span><strong>${quoteState.grandTotal.toFixed(2)}</strong></div>
+              {creditApplied > 0 && checkoutState.type !== "success" ? (
+                <>
+                  <div className="cart-total-row"><span>Account credit</span><span>-${creditApplied.toFixed(2)}</span></div>
+                  <div className="cart-total-row"><span>Due on card</span><strong>${cardAmount.toFixed(2)}</strong></div>
+                </>
+              ) : null}
+            </>
           )}
         </div>
 
@@ -3640,7 +3749,17 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
                 {promoState.message ? <p className={`form-status ${promoState.type}`}>{promoState.message}</p> : null}
               </div>
             ) : null}
-            <div className="cart-payment">
+            {accountCredit > 0 ? (
+              <label className="cart-credit">
+                <input type="checkbox" checked={useCredit} disabled={checkoutState.type === "loading"}
+                  onChange={(e) => { setUseCredit(e.target.checked); setCheckoutState({ type: "", message: "" }); }} />
+                <span>Use my account credit (${accountCredit.toFixed(2)} available)</span>
+              </label>
+            ) : null}
+            {creditSelected && !quoteState.loading && !totalConfirmed ? (
+              <p role="alert" className="form-status error">We can't confirm your total right now, so account credit can't be used. Untick it to pay by card, or try again in a few minutes.</p>
+            ) : null}
+            {cardNeeded ? <div className="cart-payment">
               {cardsLoaded && savedCards.length > 0 ? (
                 <>
                   <label className="payment-safe-field">
@@ -3675,11 +3794,11 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
                   {cardsLoaded && savedCards.length === 0 ? "Add Card to Studio Account" : "Add / Update Card"}
                 </button>
               )}
-            </div>
+            </div> : null}
             {checkoutState.message ? <p className={`form-status ${checkoutState.type}`}>{checkoutState.message}</p> : null}
             <button className="pill-button black cart-checkout-btn" type="button"
-              disabled={checkoutState.type === "loading" || cart.items.length === 0 || (requiresIntroQuote && (quoteState.loading || quoteState.verifiedKey !== cartItemsKey))} onClick={handleCheckout}>
-              {checkoutState.type === "loading" ? "Processing..." : `Complete Purchase · $${quoteState.grandTotal.toFixed(2)}`}
+              disabled={checkoutState.type === "loading" || cart.items.length === 0 || (creditSelected && !totalConfirmed) || (requiresIntroQuote && (quoteState.loading || quoteState.verifiedKey !== cartItemsKey))} onClick={handleCheckout}>
+              {checkoutState.type === "loading" ? "Processing..." : `Complete Purchase · $${cardAmount.toFixed(2)}`}
             </button>
           </>
         ) : (
@@ -5816,6 +5935,11 @@ if (
         : visits ? (cancelled.lateCancel ? "Booking cancelled as a late cancellation." : "Booking cancelled.") : "Cancellation submitted. Please refresh to confirm your current reservations." });
     } catch (error) {
       if (error.loginUrl) { window.location.href = error.loginUrl; return; }
+      if (error.data?.code === "LATE_CANCEL_CONFIRM") {
+        setBookingState({ classId: null, operation: "", type: "", message: "" });
+        setCancelConfirm({ kind: "unbook", classItem, forceLate: true });
+        return;
+      }
       setBookingState({
         classId,
         operation: "unbook",
@@ -6003,7 +6127,7 @@ if (
     else if (pending.kind === "waitlist") removeFromWaitlist(pending.classItem);
   };
 
-  const cancelCopy = cancelConfirm ? cancelConfirmCopy(cancelConfirm.kind, cancelConfirm.classItem) : null;
+  const cancelCopy = cancelConfirm ? cancelConfirmCopy(cancelConfirm.kind, cancelConfirm.classItem, Date.now(), cancelConfirm.forceLate) : null;
 
   const isLiveDataLoading = liveLoading && !liveClasses;
   const hasNoCredits = clientSession?.signedIn && eligibility !== null && !eligibility.hasUsablePricingOption;

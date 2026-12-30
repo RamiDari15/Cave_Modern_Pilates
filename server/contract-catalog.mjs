@@ -113,7 +113,8 @@ export function normalizeMindbodyContract(contract) {
 
 // A checkout quote describes the exact supported schedule shown to the client.
 // It is never used to override the provider's charge amount.
-export function supportedMembershipQuote(contract) {
+// firstMonthPercentOff accepts only that exact discount on only the first payment.
+export function supportedMembershipQuote(contract, { firstMonthPercentOff = 0 } = {}) {
   if (!contract || typeof contract !== "object") return null;
   const soldOnline = contract.SellOnline ?? contract.SoldOnline ?? contract.IsSoldOnline ?? contract.AvailableOnline ?? contract.SellOnlineFlag;
   if (![true, "true", 1, "1"].includes(soldOnline)) return null;
@@ -124,6 +125,7 @@ export function supportedMembershipQuote(contract) {
       item.autopaySchedule?.frequencyValue !== 1 || item.autopaySchedule?.frequencyTimeUnit !== "Monthly" ||
       item.clientsChargedOn !== "OnSaleDate" ||
       !["ContractExpires", "ContractAutomaticallyRenews"].includes(item.actionUponCompletionOfAutopays)) return null;
+  if (firstMonthPercentOff) return percentOffFirstMonthQuote(contract, item, firstMonthPercentOff);
   const months = item.commitmentMonths;
   const blackFriday = isBlackFridayOffer(item);
   if (!Number.isSafeInteger(months) || months < 1 || months >= 9999 || item.numberOfAutopays !== months ||
@@ -172,8 +174,49 @@ export function supportedMembershipQuote(contract) {
   };
 }
 
-export function membershipQuoteMatches(contract, submittedQuote) {
-  const current = supportedMembershipQuote(contract);
+function percentOffFirstMonthQuote(contract, item, percentOff) {
+  const months = item.commitmentMonths;
+  if (isBlackFridayOffer(item) || !Number.isSafeInteger(months) || months < 2 || months >= 9999 ||
+      item.numberOfAutopays !== months || item.depositAmount !== 0 ||
+      item.firstAutopayFree !== false || item.lastAutopayFree !== false) return null;
+  const cents = (value) => typeof value === "number" && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001
+    ? Math.round(value * 100) : null;
+  const recurring = cents(item.recurringPaymentAmountTotal);
+  const total = cents(item.totalContractAmountTotal);
+  const first = cents(item.firstPaymentAmountTotal);
+  const discount = cents(item.discountAmount);
+  if (!recurring || total === null || first === null || discount === null) return null;
+  const expectedDiscount = Math.round(recurring * percentOff / 100);
+  const expectedFirst = recurring - expectedDiscount;
+  // The full term must be discounted exactly once: never on later months.
+  if (total !== expectedFirst + recurring * (months - 1)) return null;
+  // Mindbody returns either the net first payment, or the gross one with the
+  // discount listed separately (the shape seen on first-month-free contracts).
+  const net = first === expectedFirst && [0, expectedDiscount].includes(discount);
+  const gross = first === recurring && discount === expectedDiscount;
+  if (!net && !gross) return null;
+  // Raw checks, so a malformed promo field cannot pass as "absent".
+  const promoCount = contract.NumberOfPromoAutopays;
+  const promoTotal = contract.PromoPaymentAmountTotal;
+  const noPromo = (promoCount == null || count(promoCount, true) === 0) && (promoTotal == null || amount(promoTotal) === 0);
+  const onePromo = item.numberOfPromoAutopays === 1 && cents(item.promoPaymentAmountTotal) === expectedFirst;
+  if (!noPromo && !onePromo) return null;
+
+  return {
+    agreementTerms: item.agreementTerms,
+    firstPaymentAmountTotal: expectedFirst / 100,
+    recurringPaymentAmountTotal: recurring / 100,
+    totalContractAmountTotal: total / 100,
+    numberOfAutopays: item.numberOfAutopays,
+    billingPeriod: item.billingPeriod,
+    billingInterval: item.billingInterval,
+    commitmentMonths: months,
+    actionUponCompletionOfAutopays: item.actionUponCompletionOfAutopays
+  };
+}
+
+export function membershipQuoteMatches(contract, submittedQuote, options) {
+  const current = supportedMembershipQuote(contract, options);
   return Boolean(current && submittedQuote && typeof submittedQuote === "object" && !Array.isArray(submittedQuote) &&
     Object.entries(current).every(([key, value]) => submittedQuote[key] === value));
 }
