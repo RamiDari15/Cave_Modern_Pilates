@@ -64,6 +64,6 @@ export function NewYearMembershipIntro({ signedOut }) {
     <h2>New Year, New You: {NEW_YEAR_PERCENT_OFF}% off your first month</h2>
     <p>For new members, on any membership, through {NEW_YEAR_LAST_DAY}. The prices below already include it.</p>
     {signedOut ? <p>New to Cave? You can buy with just your name, email and phone.</p> : null}
-    <p className="ny-terms">You qualify if you have no active or upcoming Cave membership, so past members are welcome. Regular pricing starts in month two. Not combinable with other offers.</p>
+    <p className="ny-terms">You qualify if you have no active, paused or upcoming Cave membership, so past members are welcome. Regular pricing starts in month two. Not combinable with other offers.</p>
   </div>;
 }

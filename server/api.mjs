@@ -3778,17 +3778,17 @@ return true;
       // The New Year discount is only used when Mindbody returns the exact
       // discounted schedule for this contract right now.
       let newYearContract = null;
-      // New members only: no active or upcoming membership. Past members qualify.
+      // New members only: no active, paused or upcoming membership. Past members qualify.
       let isCurrentMember = false;
       let memberCheckFailed = false;
       if (newYearEligible && currentContracts.length === 1) {
         const memberInfo = await fetchClientCompleteInfo(clientId, session).catch(() => null);
-        isCurrentMember = Boolean(memberInfo?.activeMemberships?.length || memberInfo?.upcomingMemberships?.length);
+        isCurrentMember = Boolean(memberInfo?.activeMemberships?.length || memberInfo?.upcomingMemberships?.length || memberInfo?.hasSuspendedMembership);
         memberCheckFailed = !isCurrentMember && memberInfo?.contractsLoaded !== true;
       }
       const discountedQuoteSubmitted = Number(body.quote?.firstPaymentAmountTotal) < Number(body.quote?.recurringPaymentAmountTotal);
       if (newYearEligible && isCurrentMember && (newYearRequested || discountedQuoteSubmitted)) {
-        sendJson(response, 409, { ok: false, code: "MEMBERSHIP_PROMO_NEW_MEMBERS_ONLY", message: "New Year, New You is for new members, and you already have a membership. No charge was made. Refresh the page to see your regular price." });
+        sendJson(response, 409, { ok: false, code: "MEMBERSHIP_PROMO_NEW_MEMBERS_ONLY", message: "New Year, New You is for new members, and you already have a membership. No charge was made. Refresh the page to see your regular price, or contact the studio and we can help." });
         return true;
       }
       if (newYearEligible && currentContracts.length === 1 && !isCurrentMember && !memberCheckFailed) {
@@ -3889,7 +3889,9 @@ return true;
             ...(["120", "104", "122"].includes(String(body.contractId)) ? { PromotionCode: "SAVE30" } : {}),
             ...(newYearContract ? { PromotionCode: NEW_YEAR_PROMO_CODE } : {}),
             LocationId: Number(locationId) || 1,
-            StartDate: new Date().toISOString().split("T")[0],
+            // Studio date for the New Year offer: the UTC date is already
+            // February 1 on the evening of its last day.
+            StartDate: newYearContract ? studioToday() : new Date().toISOString().split("T")[0],
             FirstPaymentOccurs: "Instant",
             SendNotifications: true,
             ...(paymentAuthenticationCallbackUrl ? { PaymentAuthenticationCallbackUrl: paymentAuthenticationCallbackUrl } : {}),
@@ -7074,6 +7076,11 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
 
     upcomingMemberships: upcomingMemberships.map(toMembershipSummary),
     contractsLoaded: contractData !== null,
+    // A paused membership is still a current one, though it can't book classes.
+    hasSuspendedMembership: /suspended/.test(getStatus(client)) || rawMemberships.some((membership) => {
+      const terminated = String(membership.TerminationDate || "").slice(0, 10);
+      return /suspended/.test(getStatus(membership)) && !hasExpiredDate(membership) && !(terminated > "1900-01-01" && terminated <= today);
+    }),
 
     hasUsablePricingOption: bookableServices.length > 0 || activeMemberships.length > 0 || upcomingMemberships.length > 0,
 

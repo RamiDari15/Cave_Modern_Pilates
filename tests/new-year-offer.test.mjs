@@ -38,8 +38,8 @@ const discounted = (plan) => ({ ...regular(plan), FirstPaymentAmountTotal: plan[
 const OPTIONS = { firstMonthPercentOff: 25 };
 const JAN_10 = Date.parse("2027-01-10T12:00:00-06:00");
 
-let calls, promoShape, clientContracts, contractsFail;
-beforeEach(() => { calls = []; promoShape = discounted; clientContracts = []; contractsFail = false; Date.now = () => JAN_10; });
+let calls, promoShape, clientContracts, contractsFail, clientStatus;
+beforeEach(() => { calls = []; promoShape = discounted; clientContracts = []; contractsFail = false; clientStatus = undefined; Date.now = () => JAN_10; });
 after(() => { Date.now = originalNow; globalThis.fetch = originalFetch; fs.existsSync = originalExistsSync; fs.readFileSync = originalReadFileSync; syncBuiltinESMExports(); });
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(input);
@@ -52,7 +52,7 @@ globalThis.fetch = async (input, options = {}) => {
     if (!promoShape) return Response.json({ Error: { Message: "Invalid promotion code" } }, { status: 400 });
     return Response.json({ Contracts: plans.map(promoShape) });
   }
-  if (url.pathname.endsWith("/client/clientcompleteinfo")) return Response.json({ Client: { Id: "42", Active: true } });
+  if (url.pathname.endsWith("/client/clientcompleteinfo")) return Response.json({ Client: { Id: "42", Active: true, Status: clientStatus } });
   if (url.pathname.endsWith("/client/clientservices")) return Response.json({ ClientServices: [] });
   if (url.pathname.endsWith("/client/clientcontracts")) return contractsFail ? Response.json({}, { status: 503 }) : Response.json({ Contracts: clientContracts });
   if (url.pathname.endsWith("/sale/purchasecontract")) return Response.json({ ContractId: 101, TestFixture: true });
@@ -140,6 +140,23 @@ test("current and upcoming members can't use it, but can still buy at the regula
     assert.equal(full.status, 200, JSON.stringify(full.body));
     assert.equal(purchases()[0].body.PromotionCode, undefined);
   }
+});
+
+test("a paused member can't use it, whether the pause is on the client or the contract", async () => {
+  const contract = { Id: 9, ContractName: "8 Class Membership - 3 Month Contract", StartDate: "2026-12-01", EndDate: "2027-03-01" };
+  for (const [status, contracts] of [["Suspended", [contract]], ["Active", [{ ...contract, Status: "Suspended" }]]]) {
+    clientStatus = status; clientContracts = contracts;
+    assert.equal((await buy()).body.code, "MEMBERSHIP_PROMO_NEW_MEMBERS_ONLY");
+  }
+  assert.equal(purchases().length, 0);
+});
+
+test("a purchase on the last evening starts January 31, not February 1", async () => {
+  Date.now = () => Date.parse("2027-01-31T21:00:00-06:00");
+  const RealDate = globalThis.Date;
+  globalThis.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [RealDate.now()])); } };
+  try { assert.equal((await buy()).status, 200); } finally { globalThis.Date = RealDate; }
+  assert.equal(purchases()[0].body.StartDate, "2027-01-31");
 });
 
 test("a past member qualifies", async () => {

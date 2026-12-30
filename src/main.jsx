@@ -2630,7 +2630,7 @@ function PricingCategoryPage({ category, store, memberships, clientSession, setC
       .then((data) => {
         if (!mounted) return;
         setActiveMemberships(Array.isArray(data?.contracts) ? data.contracts : []);
-        setIsCurrentMember(Boolean(data?.contracts?.length || data?.eligibility?.upcomingMemberships?.length));
+        setIsCurrentMember(Boolean(data?.contracts?.length || data?.eligibility?.upcomingMemberships?.length || data?.eligibility?.hasSuspendedMembership));
       })
       .catch(() => {
         if (mounted) setActiveMemberships([]);
