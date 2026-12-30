@@ -1,7 +1,8 @@
 import { recordMindbodyCall } from "./mindbodyUsage.mjs";
 import { isCaveIntro, introPrice, quoteIntroCart } from "./introPricing.mjs";
 import { isScheduleReleased } from "../src/scheduleRelease.js";
-import { waitlistAvailability } from "../src/waitlist.js";
+import { isWaitlistClosed, waitlistAvailability, waitlistClosedMessage, waitlistCutoff } from "../src/waitlist.js";
+import { handleWaitlistCutoffRequest } from "./waitlistCutoff.mjs";
 import { studioProfileAccess } from "./studioProfileAccess.mjs";
 import { deletionServices, deletionIdentity, requestReceipt, submitDeletionRequest, sessionPredatesErasure } from "./deletionRequests.mjs";
 import { deletionHandoff } from "./accountDeletion.mjs";
@@ -11,9 +12,10 @@ import { findSameDayConflict, isActiveClassBooking, isCancelledVisit, isStretchC
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { NO_SHOW_POLICY_PARAGRAPHS } from "../src/studioPolicies.js";
+import { CLASS_SWITCH_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "../src/studioPolicies.js";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "../src/phone.js";
 import { getGuestPassPeriod, isGuestPassRestrictedClass } from "../src/guestPass.js";
+import { sameAmount, splitAccountCredit } from "../src/accountCredit.js";
 import { NEW_YEAR_PERCENT_OFF, NEW_YEAR_PROMO_CODE, isNewYearOfferActive, isBlackFridaySaleActive, isBlackFridayServiceReady, isBlackFridayOffer, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible } from "../src/promotionWindows.js";
 import { cartPurchaseEvents, buildMetaEvent, recordConversion } from "./adConversions.mjs";
 import { supportedMembershipQuote, membershipQuoteMatches, normalizeMindbodyContract } from "./contract-catalog.mjs";
@@ -411,7 +413,7 @@ export async function handleApiRequest(request, response) {
       enforceSameOrigin(request);
     }
 
-    if (["/api/auth/start", "/api/auth/sign-in", "/api/auth/sign-up", "/api/auth/new-client", "/api/client/waiver", "/api/client/complete-profile", "/api/client/saved-cards", "/api/classes/book", "/api/payment/setup", "/api/mindbody/add-card-url", "/api/mindbody/book-class", "/api/mindbody/book-guest", "/api/mindbody/unbook-guest", "/api/mindbody/join-waitlist", "/api/mindbody/remove-from-waitlist", "/api/store/purchase", "/api/assistant/chat", "/api/account/profile", "/api/account/delete", "/api/account/payment-card", "/api/client/add-card", "/api/cart/checkout", "/api/pricing/contracts/purchase", "/api/gift-cards/options", "/api/gift-cards/purchase"].includes(path)) {
+    if (["/api/auth/start", "/api/auth/sign-in", "/api/auth/sign-up", "/api/auth/new-client", "/api/client/waiver", "/api/client/complete-profile", "/api/client/saved-cards", "/api/client/account-credit", "/api/classes/book", "/api/payment/setup", "/api/mindbody/add-card-url", "/api/mindbody/book-class", "/api/mindbody/book-guest", "/api/mindbody/unbook-guest", "/api/mindbody/join-waitlist", "/api/mindbody/remove-from-waitlist", "/api/store/purchase", "/api/assistant/chat", "/api/account/profile", "/api/account/delete", "/api/account/payment-card", "/api/client/add-card", "/api/cart/checkout", "/api/pricing/contracts/purchase", "/api/gift-cards/options", "/api/gift-cards/purchase"].includes(path)) {
       enforceRateLimit(request);
     }
 
@@ -432,6 +434,10 @@ export async function handleApiRequest(request, response) {
 
     if (path === "/api/cron/advanced-label") {
       return await handleAdvancedLabelRequest(request, response, frontDeskDependencies());
+    }
+
+    if (path === "/api/cron/waitlist-cutoff") {
+      return await handleWaitlistCutoffRequest(request, response, frontDeskDependencies());
     }
 
     if (path === "/api/auth/status") {
@@ -1775,6 +1781,26 @@ return true;
           message,
           ...(error.data?.paymentAuthenticationUrl ? { paymentAuthenticationUrl: error.data.paymentAuthenticationUrl } : {})
         });
+      }
+      return true;
+    }
+
+    if (path === "/api/client/account-credit" && request.method === "GET") {
+      const session = await readHydratedSession(request, response);
+      const clientId = session ? await resolveSessionClientId(session).catch(() => "") : "";
+
+      if (!clientId) {
+        sendJson(response, 200, { ok: true, accountCredit: 0 });
+        return true;
+      }
+
+      try {
+        const staffToken = await getMindbodyActionToken("Account credit");
+        sendJson(response, 200, { ok: true, accountCredit: await fetchClientAccountCredit(clientId, staffToken) });
+      } catch (error) {
+        // The cart simply hides the credit option; card checkout still works.
+        console.warn("[client/account-credit] Balance unavailable:", error.message);
+        sendJson(response, 200, { ok: true, accountCredit: 0, unavailable: true });
       }
       return true;
     }
@@ -3554,7 +3580,10 @@ return true;
 
       }
 
-      if (!Number.isFinite(checkoutAmount) || checkoutAmount <= 0) {
+      // False when only the browser-supplied fallback total is available.
+      const quoteConfirmed = Number.isFinite(checkoutAmount) && checkoutAmount > 0;
+
+      if (!quoteConfirmed) {
         checkoutAmount = fallbackCheckoutAmount;
       }
 
@@ -3570,17 +3599,57 @@ return true;
       // payment always matches the promoted Mindbody cart total exactly.
       checkoutAmount = Number(checkoutAmount.toFixed(2));
 
+      let creditApplied = 0;
+      let cardAmount = checkoutAmount;
+
+      if (body.useAccountCredit === true) {
+        // Mindbody lets an account go negative (buying on account), so the
+        // balance is re-read here and never taken from the browser. Anything
+        // that can't be confirmed stops the sale before any charge.
+        if (!quoteConfirmed) {
+          sendJson(response, 503, { ok: false, code: "ACCOUNT_CREDIT_UNAVAILABLE", message: "We couldn't confirm your total, so account credit can't be used right now. Nothing was charged." });
+          return true;
+        }
+
+        let accountCredit;
+        try {
+          accountCredit = await fetchClientAccountCredit(clientId, staffToken);
+        } catch (error) {
+          console.warn("[cart/checkout] Account credit unavailable:", error.message);
+          sendJson(response, 503, { ok: false, code: "ACCOUNT_CREDIT_UNAVAILABLE", message: "We couldn't check your account credit right now. Nothing was charged." });
+          return true;
+        }
+
+        ({ creditApplied, cardAmount } = splitAccountCredit(checkoutAmount, accountCredit));
+
+        // The client must have been shown this exact split.
+        if (creditApplied <= 0 || !sameAmount(body.expectedCardAmount, cardAmount)) {
+          sendJson(response, 409, {
+            ok: false,
+            code: "ACCOUNT_CREDIT_CHANGED",
+            message: "Your total or account credit changed. Nothing was charged. Please check the updated amounts and try again.",
+            accountCredit,
+            grandTotal: checkoutAmount,
+            creditApplied,
+            cardAmount
+          });
+          return true;
+        }
+      }
+
       let payments;
       const storedLastFour = String(
         body.storedCardLastFour || body.paymentLastFour || ""
       ).replace(/\D/g, "");
 
-      if (storedLastFour.length === 4) {
+      if (cardAmount === 0) {
+        payments = [];
+      } else if (storedLastFour.length === 4) {
         payments = [
           {
             Type: "StoredCard",
             Metadata: {
-              Amount: checkoutAmount,
+              Amount: cardAmount,
               LastFour: storedLastFour
             }
           }
@@ -3613,7 +3682,7 @@ return true;
           {
             Type: "CreditCard",
             Metadata: {
-              Amount: checkoutAmount,
+              Amount: cardAmount,
               CreditCardNumber: cardNumber,
               ExpMonth: expMonth,
               ExpYear: expYear,
@@ -3635,6 +3704,10 @@ return true;
           message: "Please provide a payment method."
         });
         return true;
+      }
+
+      if (creditApplied > 0) {
+        payments.unshift({ Type: "DebitAccount", Metadata: { Amount: creditApplied } });
       }
 
       try {
@@ -3674,6 +3747,8 @@ return true;
           purchase: result,
           promotion,
           chargedTotal: checkoutAmount,
+          creditApplied,
+          cardAmount,
           tracking
         });
       } catch (error) {
@@ -4026,6 +4101,11 @@ if (!liveClass) throw httpError(404, "This class could not be found. Please refr
 const loadClientInfo = onceClientInfo(clientId, session);
 await assertScheduleRelease(liveClass, clientId, session, loadClientInfo);
 if (liveClass.IsCanceled) throw httpError(409, "This class has been canceled.");
+if (isWaitlistClosed(liveClass.StartDateTime)) {
+  const closed = httpError(409, waitlistClosedMessage(liveClass.StartDateTime));
+  closed.bookingCode = "WAITLIST_CLOSED";
+  throw closed;
+}
 // Mindbody moves people from the waitlist into class, so the same rule applies.
 await assertAdvancedClassReady(liveClass, clientId);
 if (!isStretchClassName(liveClassName(liveClass))) {
@@ -4181,7 +4261,7 @@ function buildAssistantReply(message, context = {}) {
 
   if (matchesAny(text, ["cancel", "late", "no show", "no-show", "refund", "renew", "notice", "policy", "policies"])) {
     return {
-      reply: `Classes need to be canceled at least 12 hours before start time. Package holders lose the reserved credit for late cancels, and unlimited members may be charged the applicable late-cancel fee.\n\n${NO_SHOW_POLICY_PARAGRAPHS.join("\n\n")}\n\nMembership or package non-renewal needs 14 days written notice before the next billing date. All sales are final unless Cave approves an exception.`,
+      reply: `Classes need to be canceled at least 12 hours before start time. Package holders lose the reserved credit for late cancels, and unlimited members may be charged the applicable late-cancel fee.\n\n${CLASS_SWITCH_POLICY}\n\n${NO_SHOW_POLICY_PARAGRAPHS.join("\n\n")}\n\nMembership or package non-renewal needs 14 days written notice before the next billing date. All sales are final unless Cave approves an exception.`,
       actions: [
         { label: "FAQ", href: "/faq" },
         { label: "Policies", href: "/policies" },
@@ -6538,6 +6618,7 @@ const shouldWaitlist =
     !isAvailable
   );
 
+const waitlistClosed = isWaitlistClosed(item.StartDateTime);
 let status = "Available";
 let canBook = true;
 let canWaitlist = false;
@@ -6547,9 +6628,9 @@ if (isCanceled) {
   canBook = false;
   canWaitlist = false;
 } else if (shouldWaitlist) {
-  status = waitlistFull ? "Waitlist Full" : "Waitlist";
+  status = waitlistClosed ? "Full" : waitlistFull ? "Waitlist Full" : "Waitlist";
   canBook = false;
-  canWaitlist = !waitlistFull;
+  canWaitlist = !waitlistFull && !waitlistClosed;
 }
 
   const classDesc = item.ClassDescription || {};
@@ -6579,6 +6660,8 @@ if (isCanceled) {
     waitlistSize: waitlistCount,
     maxWaitlistSize: maxWaitlist,
     waitlistFull,
+    waitlistClosed,
+    waitlistClosesAt: waitlistCutoff(item.StartDateTime),
     spotsRemaining: spotsRemaining ?? "",
     isAvailable,
     isCanceled,
@@ -7417,7 +7500,8 @@ if (!classItem) {
   if (maxCapacity > 0 && maxCapacity - totalBooked <= 0) {
     const err = httpError(409, "This class is full.");
     err.bookingCode = "CLASS_FULL";
-    err.canWaitlist = !waitlistAvailability(classItem.TotalBookedWaitlist, classItem.WaitListSize).waitlistFull;
+    err.canWaitlist = !isWaitlistClosed(classItem.StartDateTime) &&
+      !waitlistAvailability(classItem.TotalBookedWaitlist, classItem.WaitListSize).waitlistFull;
     throw err;
   }
 
@@ -8204,6 +8288,23 @@ async function ensureGuestPayerRelationship(guestClientId, memberClientId, staff
 
   await updateRelationship(memberClientId, guestClientId, paysForName);
   await updateRelationship(guestClientId, memberClientId, paidForByName);
+}
+
+// Money on the client's Mindbody account, such as a gift card the desk loaded.
+// Throws when Mindbody returns no readable balance for this exact client.
+async function fetchClientAccountCredit(clientId, token) {
+  const data = await bookingRequest("/client/clientaccountbalances", {
+    token,
+    params: { "request.clientIds": [String(clientId)] }
+  });
+  const client = firstListByKey(data, "Clients").find((entry) => String(entry?.Id) === String(clientId));
+  const balance = client?.AccountBalance;
+
+  if (typeof balance !== "number" || !Number.isFinite(balance)) {
+    throw httpError(502, "Account balance was not returned.");
+  }
+
+  return Math.max(Math.round(balance * 100) / 100, 0);
 }
 
 async function bookingRequest(path, { method = "GET", body, params, token, consumerIdentityToken } = {}) {

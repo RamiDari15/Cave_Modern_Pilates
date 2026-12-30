@@ -1,6 +1,7 @@
 import blackFridayBubble from "../assets/black-friday-bubble-source.png";
 import blackFridayImage from "../assets/black-friday-sale.png";
 import BlackFridayPage from "./BlackFridayPage.jsx";
+import { splitAccountCredit } from "./accountCredit.js";
 import { BlackFridayCategoryCallout, BlackFridayCompactBand, BlackFridayHomeBand } from "./BlackFridayPromo.jsx";
 import { isClassVisible } from "./scheduleVisibility.js";
 import { cancelConfirmCopy } from "./cancelConfirm.js";
@@ -14,14 +15,14 @@ import { ClassTypes, PrenatalPostnatal } from "./MethodPages.jsx";
 import CaveMethod from "./CaveMethod.jsx";
 import { ADVANCED_CLASS_LABEL, ADVANCED_CLASS_LOCKED, isAdvancedClassName } from "./advancedClass.js";
 import { isTwoWeekUnlimitedIntro, selectNewClientIntro } from "./newClientOffer.js";
-import { waitlistAvailability } from "./waitlist.js";
+import { isEarlyClass, isWaitlistClosed, waitlistAvailability } from "./waitlist.js";
 import { createBookingGuard } from "./bookingGuard";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { Clock, UserRound, Bot, CalendarDays, ChevronLeft, ChevronRight, Gift, Instagram, Menu, MessageCircle, Minus, Plus, Search, Send, X } from "lucide-react";
 import { FALLBACK_CACHE } from "./studioCache";
-import { NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
+import { CLASS_SWITCH_POLICY, NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
 import { getGuestPassPeriod, guestBookingBlockReason } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
@@ -271,6 +272,7 @@ const FAQ_ITEMS = [
     question: "What happens if I late cancel?",
     answer: [
       "Drop-in guests, package holders, and members will be charged a $20 late cancellation fee if the cancellation is made within 12 hours of your scheduled class.",
+      CLASS_SWITCH_POLICY,
       "Unlimited members receive 1 complimentary late-cancellation waiver each month. Unlimited members on a 12-month commitment receive 2 complimentary late-cancellation waivers each month.",
       "Once the monthly waivers have been used, each additional late cancellation will result in a $20 late cancellation fee."
     ]
@@ -1509,7 +1511,7 @@ function ComingUp() {
     <div className="coming-up-panel">
       <div className="coming-up-list">{visibleClasses?.map(item => {
         const waitlistFull = waitlistAvailability(item.waitlistSize, item.maxWaitlistSize).waitlistFull;
-        const status = item.canBook ? "" : item.canWaitlist ? (waitlistFull ? "Waitlist full" : "Waitlist") : "Full";
+        const status = item.canBook ? "" : item.canWaitlist && !isWaitlistClosed(item.startTime) ? (waitlistFull ? "Waitlist full" : "Waitlist") : "Full";
         return <a className="coming-up-row" key={item.id} href={`${ROUTES.schedule}?focusClass=${encodeURIComponent(item.id)}`} aria-label={`${item.name}, ${item.date}, ${item.time}${status ? `, ${status}` : ""}. View schedule`}>
           <span className="coming-up-avatar" aria-hidden="true"><UserRound /></span>
           <span className="coming-up-details">
@@ -1712,6 +1714,7 @@ function PoliciesPage() {
         <div className="policy-copy">
           <h2>Cancellation Policy</h2>
           <p>Reservations canceled less than twelve hours before class are treated as late cancellations. Package holders forfeit the reserved class credit.</p>
+          <p>{CLASS_SWITCH_POLICY}</p>
         </div>
         <div className="policy-copy" id="no-show-policy">
           <h2>No-Show Policy</h2>
@@ -2192,6 +2195,23 @@ function useSavedCards(clientSession) {
   }, [clientSession, refreshTick]);
 
   return { cards, loaded, refresh: () => setRefreshTick((n) => n + 1) };
+}
+
+// Credit on the client's studio account, such as a gift card the desk loaded.
+// Read only while a checkout is open, to keep Mindbody calls down.
+function useAccountCredit(enabled) {
+  const [accountCredit, setAccountCredit] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let isMounted = true;
+    apiRequest("/api/client/account-credit")
+      .then((data) => { if (isMounted) setAccountCredit(Number(data.accountCredit) || 0); })
+      .catch(() => {});
+    return () => { isMounted = false; };
+  }, [enabled]);
+
+  return [accountCredit, setAccountCredit];
 }
 
 function AddCardForm({ clientSession, onSuccess, onCancel }) {
@@ -3090,6 +3110,8 @@ function PricingCard({ item, category, savedCards, cardsLoaded, clientSession, o
   const membershipPromoEligible = isContract && ["120", "104", "122"].includes(String(item.id)) && isBlackFridaySaleActive();
   const membershipPromoVerified = membershipPromoEligible && Number.isFinite(item.recurringPaymentAmountTotal) && Number.isFinite(item.firstPaymentAmountTotal) && Math.abs(Number(item.recurringPaymentAmountTotal) - Number(item.firstPaymentAmountTotal) - 30) < 0.01;
   const promoEligible = !isContract && isAnyClassPack(item);
+  // Account credit is spent in the cart, so Buy Now points clients there.
+  const [accountCredit] = useAccountCredit(showModal && !isContract && Boolean(onAddToCart) && Boolean(clientSession?.signedIn));
   const itemAmount = moneyValue(item.price);
   const discountedAmount = appliedPromo && promoEligible ? itemAmount * 0.85 : itemAmount;
   const titleLines = category.key === "privateSessions" ? [item.sessions === 1 ? "Single Session" : `${item.sessions} Session Pack`] : category.introOffer ? ["14 days unlimited"] : pricingTitleLines(item, category);
@@ -3381,6 +3403,14 @@ const payload = isContract
               </div>
             ) : (
               <>
+                {accountCredit > 0 ? (
+                  <div className="payment-safe-box">
+                    <p className="payment-safe-note"><strong>You have ${accountCredit.toFixed(2)} of account credit.</strong></p>
+                    <button className="payment-add-card" type="button" disabled={isLoading} onClick={() => { setShowModal(false); onAddToCart(); }}>
+                      Use Credit in Cart
+                    </button>
+                  </div>
+                ) : null}
                 {promoEligible || (isContract && !newYearOffer) ? (
                   <div className="payment-safe-box">
                     <label className="payment-safe-field">
@@ -3516,6 +3546,8 @@ function CartDrawer({ cart, clientSession, savedCards, cardsLoaded, onCardAdded 
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState("");
   const [promoState, setPromoState] = useState({ type: "", message: "" });
+  const [accountCredit, setAccountCredit] = useAccountCredit(Boolean(clientSession?.signedIn));
+  const [useCredit, setUseCredit] = useState(false);
   const closeTimerRef = React.useRef(null);
 
   useEffect(() => {
@@ -3548,6 +3580,12 @@ function CartDrawer({ cart, clientSession, savedCards, cardsLoaded, onCardAdded 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartItemsKey, clientSession?.signedIn, appliedPromo]);
 
+  // Credit is only offered on a total Mindbody has confirmed.
+  const totalConfirmed = !quoteState.loading && Boolean(cartItemsKey) && quoteState.verifiedKey === cartItemsKey;
+  const creditSelected = useCredit && accountCredit > 0;
+  const { creditApplied, cardAmount } = splitAccountCredit(quoteState.grandTotal, creditSelected ? accountCredit : 0);
+  const cardNeeded = cardAmount > 0;
+
 const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
   ? manualLastFour
   : selectedCard;
@@ -3575,19 +3613,23 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
 
   const handleCheckout = async () => {
     const lastFour = effectiveLastFour.replace(/\D/g, "");
-    if (!/^\d{4}$/.test(lastFour)) {
+    if (cardNeeded && !/^\d{4}$/.test(lastFour)) {
       setCheckoutState({ type: "error", message: savedCards.length ? "Please select a saved card." : "Enter the last 4 digits of your card." });
       return;
     }
     setCheckoutState({ type: "loading", message: "Processing payment..." });
     const trackingEventId = newTrackingEventId();
     try {
-      const result = await apiRequest("/api/cart/checkout", { method: "POST", body: { items: cart.items, storedCardLastFour: lastFour, trackingEventId, ...(appliedPromo ? { promoCode: appliedPromo } : {}) } });
+      const result = await apiRequest("/api/cart/checkout", { method: "POST", body: { items: cart.items, ...(cardNeeded ? { storedCardLastFour: lastFour } : {}), ...(creditSelected ? { useAccountCredit: true, expectedCardAmount: cardAmount } : {}), trackingEventId, ...(appliedPromo ? { promoCode: appliedPromo } : {}) } });
       trackConversionReceipt(result.tracking, clientSession?.user?.email);
-      setCheckoutState({ type: "success", message: "Purchase complete!" });
+      setCheckoutState({ type: "success", message: result.creditApplied > 0 ? `Purchase complete! $${result.creditApplied.toFixed(2)} of account credit was used.` : "Purchase complete!" });
       cart.clear();
     } catch (err) {
       if (err.loginUrl) { window.location.href = err.loginUrl; return; }
+      if (err.data?.code === "ACCOUNT_CREDIT_CHANGED") {
+        setAccountCredit(Number(err.data.accountCredit) || 0);
+        setQuoteState((s) => ({ ...s, grandTotal: err.data.grandTotal ?? s.grandTotal }));
+      }
       setCheckoutState({ type: "error", message: friendlyApiErrorMessage(err, "Checkout failed. Please try again.") });
     }
   };
@@ -3624,7 +3666,15 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
           {quoteState.loading ? (
             <p className="cart-total-loading">Calculating...</p>
           ) : (
-            <div className="cart-total-row"><span>Total</span><strong>${quoteState.grandTotal.toFixed(2)}</strong></div>
+            <>
+              <div className="cart-total-row"><span>Total</span><strong>${quoteState.grandTotal.toFixed(2)}</strong></div>
+              {creditApplied > 0 && checkoutState.type !== "success" ? (
+                <>
+                  <div className="cart-total-row"><span>Account credit</span><span>-${creditApplied.toFixed(2)}</span></div>
+                  <div className="cart-total-row"><span>Due on card</span><strong>${cardAmount.toFixed(2)}</strong></div>
+                </>
+              ) : null}
+            </>
           )}
         </div>
 
@@ -3658,7 +3708,17 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
                 {promoState.message ? <p className={`form-status ${promoState.type}`}>{promoState.message}</p> : null}
               </div>
             ) : null}
-            <div className="cart-payment">
+            {accountCredit > 0 ? (
+              <label className="cart-credit">
+                <input type="checkbox" checked={useCredit} disabled={checkoutState.type === "loading"}
+                  onChange={(e) => { setUseCredit(e.target.checked); setCheckoutState({ type: "", message: "" }); }} />
+                <span>Use my account credit (${accountCredit.toFixed(2)} available)</span>
+              </label>
+            ) : null}
+            {creditSelected && !quoteState.loading && !totalConfirmed ? (
+              <p role="alert" className="form-status error">We can't confirm your total right now, so account credit can't be used. Untick it to pay by card, or try again in a few minutes.</p>
+            ) : null}
+            {cardNeeded ? <div className="cart-payment">
               {cardsLoaded && savedCards.length > 0 ? (
                 <>
                   <label className="payment-safe-field">
@@ -3693,11 +3753,11 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
                   {cardsLoaded && savedCards.length === 0 ? "Add Card to Studio Account" : "Add / Update Card"}
                 </button>
               )}
-            </div>
+            </div> : null}
             {checkoutState.message ? <p className={`form-status ${checkoutState.type}`}>{checkoutState.message}</p> : null}
             <button className="pill-button black cart-checkout-btn" type="button"
-              disabled={checkoutState.type === "loading" || cart.items.length === 0 || (requiresIntroQuote && (quoteState.loading || quoteState.verifiedKey !== cartItemsKey))} onClick={handleCheckout}>
-              {checkoutState.type === "loading" ? "Processing..." : `Complete Purchase · $${quoteState.grandTotal.toFixed(2)}`}
+              disabled={checkoutState.type === "loading" || cart.items.length === 0 || (creditSelected && !totalConfirmed) || (requiresIntroQuote && (quoteState.loading || quoteState.verifiedKey !== cartItemsKey))} onClick={handleCheckout}>
+              {checkoutState.type === "loading" ? "Processing..." : `Complete Purchase · $${cardAmount.toFixed(2)}`}
             </button>
           </>
         ) : (
@@ -5511,6 +5571,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     }
   });
   const [dataLoading, setDataLoading] = useState(false);
+  const [closedWaitlists, setClosedWaitlists] = useState(() => new Set());
   const [bookingState, setBookingState] = useState({ classId: null, operation: "", type: "", message: "" });
   const bookingGuard = React.useRef(createBookingGuard());
   const [reservationPending, setReservationPending] = useState(false);
@@ -5857,11 +5918,13 @@ if (
 
     try {
       await apiRequest("/api/mindbody/join-waitlist", { method: "POST", body: { classId } });
-      setBookingState({ classId, operation: "waitlist", type: "success", message: "You\u2019re on the waitlist! We\u2019ll notify you if a spot opens." });
+      setBookingState({ classId, operation: "waitlist", type: "success", message: `You\u2019re on the waitlist! If a spot opens, we\u2019ll add you to class and notify you. This waitlist closes ${isEarlyClass(classItem.startDateTime) ? "at 11 PM the night before" : "1 hour before"} class.` });
       refreshAll();
     } catch (error) {
       if (error.loginUrl) { window.location.href = error.loginUrl; return; }
       if (showAdvancedNotice(error, classItem)) return;
+      // The server's clock decides, even if this device's clock is behind.
+      if (error.data?.code === "WAITLIST_CLOSED") setClosedWaitlists((current) => new Set(current).add(Number(classId)));
       setBookingState({ classId, operation: "waitlist", type: "error", message: error.data?.message || error.message || "Could not join waitlist." });
     }
   };
@@ -6180,6 +6243,8 @@ const shouldWaitlist =
 
 const isWaitlistFull = !isDataLoading && shouldWaitlist &&
   (classItem.waitlistFull || liveStatus === "Waitlist Full");
+const isWaitlistOver = !isDataLoading && shouldWaitlist &&
+  (isWaitlistClosed(classItem.startDateTime) || closedWaitlists.has(classIdNum));
 
 let spotsClass = "spots-badge spots-open";
 let spotsText = "Available";
@@ -6189,7 +6254,7 @@ if (isDataLoading) {
   spotsText = "—";
 } else if (isWaitlisted || isThisWaitlistSuccess) {
   spotsClass = "spots-badge spots-low";
-  spotsText = "Waitlisted";
+  spotsText = isWaitlistClosed(classItem.startDateTime) ? "Waitlist Closed" : "Waitlisted";
 } else if (isGuestBooked) {
   spotsClass = "spots-badge spots-booked";
   spotsText = isBooked ? "You + Guest Booked" : "Guest Booked";
@@ -6202,6 +6267,9 @@ if (isDataLoading) {
 } else if (liveStatus === "Canceled") {
   spotsClass = "spots-badge spots-full";
   spotsText = "Canceled";
+} else if (isWaitlistOver) {
+  spotsClass = "spots-badge spots-full";
+  spotsText = "Waitlist Closed";
 } else if (isWaitlistFull) {
   spotsClass = "spots-badge spots-full";
   spotsText = "Waitlist Full";
@@ -6256,6 +6324,12 @@ if (isDataLoading) {
   actionButton = (
     <button className="book-class book-waitlist" type="button" disabled>
       Waitlisted
+    </button>
+  );
+} else if (isWaitlistOver) {
+  actionButton = (
+    <button className="book-class book-full" type="button" disabled>
+      Waitlist Closed
     </button>
   );
 } else if (isWaitlistFull) {
