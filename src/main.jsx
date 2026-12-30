@@ -281,6 +281,44 @@ const FAQ_ITEMS = [
     answer: NO_SHOW_POLICY_PARAGRAPHS
   },
   {
+    id: "switch-class",
+    category: "Booking",
+    question: "Can I switch class times or cancel my original reservation if I get off the waitlist for another class without being charged a late cancellation fee?",
+    answer: [
+      "No. Switching to a different class time within the 12-hour cancellation window will still result in a $20 late cancellation fee, regardless of whether you booked the new class directly or were moved off a waitlist. Attending another class on the same day does not exempt you from this fee, as your original reservation held a spot that could have been available to another client.",
+      "We strongly recommend avoiding joining another class waitlist if you already have a reservation within the 12-hour cancellation window. Any applicable membership fee waivers will still be honored."
+    ]
+  },
+  {
+    id: "waitlist",
+    category: "Booking",
+    question: "How does the waitlist work, and when does it stop adding clients?",
+    answer: [
+      "If a spot becomes available in a fully booked class, clients on the waitlist will automatically be moved into the class in the order they joined. The waitlist will continue moving until one hour before the scheduled class start time.",
+      "Early Morning Exception: For our 6:00 AM and 7:00 AM classes, the waitlist will stop automatically adding clients at 11:00 PM the night before.",
+      "It is your responsibility to monitor your reservations and waitlist status. Once you are moved off the waitlist and into a class, all standard late cancellation and no-show policies apply. If you are no longer able to attend a class, please remove yourself from the waitlist to avoid any applicable fees."
+    ]
+  },
+  {
+    id: "late-arrival",
+    category: "Studio Policy",
+    question: "What happens if I arrive late to class?",
+    answer: [
+      "If you arrive 5 minutes or more after your scheduled class start time, you will not be permitted to enter the class and will forfeit your reserved reformer. If a waitlisted client is present in the lobby, they will have priority to claim your reformer. Applicable no-show fees and class credit forfeiture policies will apply.",
+      "New clients are required to arrive 5–10 minutes before their scheduled class start time to allow sufficient time for check-in, equipment orientation, and safety instructions. Failure to arrive at least 5 minutes early may result in denied entry, even if you arrive exactly when the class begins.",
+      "These policies are in place to ensure client safety, minimize disruptions, and respect the time of our instructors and fellow clients."
+    ]
+  },
+  {
+    id: "response-time",
+    category: "Studio Policy",
+    question: "How long does it take to receive a response from Cave Modern Pilates?",
+    answer: [
+      "Please allow 24–48 hours for our team to respond to missed calls, text messages, and emails. We appreciate your patience as we work to assist each client.",
+      "If you have any questions or concerns regarding your membership, account, or studio policies, please email us at support@cavemodernpilates.com, and a member of our team will be happy to assist you."
+    ]
+  },
+  {
     id: "membership-classes",
     category: "Memberships",
     question: "How do 4-class and 8-class memberships work?",

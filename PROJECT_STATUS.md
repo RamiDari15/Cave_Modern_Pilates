@@ -19,6 +19,14 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Checks: npm test 350/350, npm run build passes, built page driven at 390px and 1280px with Klaviyo mocked: consent and phone errors, failed save then retry, email only, email plus text, and the footer popup. No real Klaviyo signup was made.
 - No app change needed: this is a web signup page that posts to Klaviyo.
 
+## Four new FAQs from Hala — 2026-12-30 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-texij2, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go.
+- MERGE AFTER PR #62: the waitlist answer (11 PM cutoff before 6 and 7 AM classes) is only true once #62 is live and its nightly job runs (CRON_SECRET in Vercel).
+- Change (FAQ_ITEMS in src/main.jsx only): switching class times or coming off a waitlist, how the waitlist works, arriving late, and reply times. Hala's wording, except the waitlist question's typo ("when does it stop adding clients?"). The same text feeds the FAQ search data for Google.
+- Checks: npm test 350/350, npm run build passes. An independent tester passed the built /faq page at 390px and 1280px (Chromium, mocked API): exact wording, open/close, tabs, search, structured data. Merges cleanly with each of PRs 57, 60, 61, 62 and 63 separately. Not tested: live site, Mindbody fee charging, Safari.
+- Open: /policies says package holders lose the class credit for a late cancel, the FAQ says $20. /policies does not mention the late-arrival rule.
+- App: match the four FAQs if the app has its own FAQ copy.
+
 ## Coordination
 - Last release (2026-12-22, on Rami's go): PRs #51 (d702144), #50 (d31da9b), #52 (e389dc7), merged one at a time; then PR #44 (f1ce072) the same day. Open work: one class per day except Cave Stretch (claude/project-thread-ewdoxr), PR #42 open, waiting on Rami. Also: no-login checkout for the $65 intro on /newbie (claude/project-thread-yoxe0r), PR open, waiting on Rami's review. Also: cut Mindbody API calls (claude/project-thread-aqnqje), PR open, waiting on Rami's review. Also: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.
 - Release owner: none; claim and coordinate ownership before the next release.
