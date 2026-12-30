@@ -1114,6 +1114,23 @@ body.interior:has(.page-prenatal-postnatal),
   margin-bottom: 14px;
 }
 
+.cart-credit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.cart-credit input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: #050505;
+}
+
 .cart-checkout-btn {
   width: 100%;
   justify-content: center;
