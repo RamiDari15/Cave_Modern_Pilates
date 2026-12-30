@@ -2,7 +2,7 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
-## New Year, New You: 25% off the first month — 2026-12-30 (PR #63, merged on Rami's go)
+## New Year, New You: 25% off the first month — 2026-12-30 (PR #63, merged on Rami's go as 30308ee)
 - Owner: Claude, branch claude/project-thread-4ycgve, based on main 114529c. Ask: Hala via Rami. Rami's terms (2026-12-30): January 1 through January 31, 2027 Central, new members only. Merging needs Rami's go.
 - MINDBODY CODE: NYNM25, already created by the studio, viewed read-only on 2026-12-30: active, January 1-31, 2027, 25%, single use per client, online checkout allowed, discount on 1 autopay, limited to the six regular 3 and 12-month membership pricing options. Its live result can only be checked from January 1. Until Mindbody returns the exact discount the site shows no offer and sells at regular prices; it rechecks at most every 10 minutes during the window.
 - Change: NEW_YEAR_WINDOW and helpers (src/promotionWindows.js); sitewide bar, home section, /memberships intro and discounted cards (src/NewYearPromo.jsx, src/newYear.css, src/main.jsx); exact first-month percent check (server/contract-catalog.mjs); catalog and purchase (server/api.mjs). While the offer is live, signed-out new clients can buy on /memberships with the no-login checkout already used on /newbie.
@@ -65,12 +65,22 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - No app change needed: this is a web signup page that posts to Klaviyo.
 
 ## Klaviyo activity for the January emails and texts — 2026-12-30 (PR open, not merged)
-- Owner: Claude, branch claude/project-thread-y66dm1, up to date with main 30308ee (PR #63). Merging needs Rami's go. Goes after PR #64.
+- Owner: Claude, branch claude/project-thread-y66dm1, up to date with main 7632b47 (PR #64). Merging needs Rami's go.
 - Change: src/klaviyoEvents.js sends two activities to Klaviyo: "Viewed Memberships" (once per visit to /memberships) and "Started Membership Checkout" (Buy on a membership, never class packs). A signed-in client is matched by account email only; nobody's email or text consent changes. src/main.jsx calls it and adds one privacy paragraph about Klaviyo.
 - memberships.html now loads the Klaviyo script; before this only the home page did. Side effect: Klaviyo popups or visit tracking set for the whole site can now also run on /memberships.
 - Used by: two January-only Klaviyo automations. This change sends no message by itself.
 - Checks: npm test 393/393, npm run build passes, built site driven by an independent tester with Klaviyo mocked. Not tested: delivery into the real Klaviyo account.
 - No app change needed: this is website-only marketing activity.
+
+## Four new FAQs from Hala — 2026-12-30 (PR #64, merged on Rami's go)
+- Owner: Claude, branch claude/project-thread-texij2, based on main 114529c. Ask: Hala via Rami. Release: the combined-test thread.
+- PR #62, which the waitlist answer depends on, is merged (1c7930c). Rami approved putting this PR live on 2026-12-30.
+- Change (FAQ_ITEMS in src/main.jsx): switching class times or coming off a waitlist, how the waitlist works, arriving late, and reply times. Hala's wording, except the waitlist question's typo ("when does it stop adding clients?"). The same text feeds the FAQ search data for Google.
+- Checks: npm test 375/375 and npm run build pass on main 78e7cf5 plus this branch. Independent testers passed /faq, /policies, the cancel pop-up and the assistant reply on earlier drafts at 390px and 1280px (Chromium, mocked API). Not tested: live site, Mindbody fee charging, Safari.
+- Late cancel rule, confirmed by Rami (2026-12-30): drop-in guests, class pack holders and members pay $20; pack holders keep the class credit. The FAQ already said this; /policies and the assistant said pack holders lose the credit and now match (LATE_CANCEL_POLICY in src/studioPolicies.js). No-show rules are unchanged.
+- New Late Arrival Policy section on /policies (Rami's yes), same text as the FAQ (LATE_ARRIVAL_POLICY); the assistant's policy reply gives its first paragraph.
+- Display text only: nothing here changes what Mindbody charges or deducts.
+- App: match the four FAQs and the late-cancel and late-arrival rules if the app has its own copy.
 
 ## Coordination
 - Last release (2026-12-22, on Rami's go): PRs #51 (d702144), #50 (d31da9b), #52 (e389dc7), merged one at a time; then PR #44 (f1ce072) the same day. Open work: one class per day except Cave Stretch (claude/project-thread-ewdoxr), PR #42 open, waiting on Rami. Also: no-login checkout for the $65 intro on /newbie (claude/project-thread-yoxe0r), PR open, waiting on Rami's review. Also: cut Mindbody API calls (claude/project-thread-aqnqje), PR open, waiting on Rami's review. Also: turn on Vercel Web Analytics (claude/project-thread-409xq1), PR open, waiting on Rami's review. Also: confirm step before unbooking (claude/project-thread-3wh38h), PR open, waiting on Rami's review. Also: faster /challenge leaderboard + locked final results + auto-retire (claude/project-thread-ec5pu3, PR #36), PR open, waiting on Rami's review. Waitlist fix (claude/project-thread-d05rdm) merged as 71864b0.

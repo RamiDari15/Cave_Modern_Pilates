@@ -1,6 +1,7 @@
 // Website activity for Klaviyo's automatic emails and texts. klaviyo.js is
-// loaded in index.html and memberships.html, the only pages that need it. These calls never change email or text consent, and a
-// blocked or missing script must never affect the page or a checkout.
+// loaded in index.html and memberships.html, the only pages that need it.
+// These calls never change email or text consent, and a blocked or missing
+// script must never affect the page or a checkout.
 
 const viewedBy = new Set();
 

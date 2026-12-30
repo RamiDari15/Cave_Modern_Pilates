@@ -22,7 +22,7 @@ import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { Clock, UserRound, Bot, CalendarDays, ChevronLeft, ChevronRight, Gift, Instagram, Menu, MessageCircle, Minus, Plus, Search, Send, X } from "lucide-react";
 import { FALLBACK_CACHE } from "./studioCache";
-import { CLASS_SWITCH_POLICY, NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
+import { CLASS_SWITCH_POLICY, LATE_ARRIVAL_POLICY, LATE_CANCEL_POLICY, NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
 import { getGuestPassPeriod, guestBookingBlockReason } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
@@ -272,7 +272,7 @@ const FAQ_ITEMS = [
     category: "Booking",
     question: "What happens if I late cancel?",
     answer: [
-      "Drop-in guests, package holders, and members will be charged a $20 late cancellation fee if the cancellation is made within 12 hours of your scheduled class.",
+      LATE_CANCEL_POLICY,
       CLASS_SWITCH_POLICY,
       "Unlimited members receive 1 complimentary late-cancellation waiver each month. Unlimited members on a 12-month commitment receive 2 complimentary late-cancellation waivers each month.",
       "Once the monthly waivers have been used, each additional late cancellation will result in a $20 late cancellation fee."
@@ -283,6 +283,40 @@ const FAQ_ITEMS = [
     category: "Booking",
     question: "What happens if I no-show a class?",
     answer: NO_SHOW_POLICY_PARAGRAPHS
+  },
+  {
+    id: "switch-class",
+    category: "Booking",
+    question: "Can I switch class times or cancel my original reservation if I get off the waitlist for another class without being charged a late cancellation fee?",
+    answer: [
+      "No. Switching to a different class time within the 12-hour cancellation window will still result in a $20 late cancellation fee, regardless of whether you booked the new class directly or were moved off a waitlist. Attending another class on the same day does not exempt you from this fee, as your original reservation held a spot that could have been available to another client.",
+      "We strongly recommend avoiding joining another class waitlist if you already have a reservation within the 12-hour cancellation window. Any applicable membership fee waivers will still be honored."
+    ]
+  },
+  {
+    id: "waitlist",
+    category: "Booking",
+    question: "How does the waitlist work, and when does it stop adding clients?",
+    answer: [
+      "If a spot becomes available in a fully booked class, clients on the waitlist will automatically be moved into the class in the order they joined. The waitlist will continue moving until one hour before the scheduled class start time.",
+      "Early Morning Exception: For our 6:00 AM and 7:00 AM classes, the waitlist will stop automatically adding clients at 11:00 PM the night before.",
+      "It is your responsibility to monitor your reservations and waitlist status. Once you are moved off the waitlist and into a class, all standard late cancellation and no-show policies apply. If you are no longer able to attend a class, please remove yourself from the waitlist to avoid any applicable fees."
+    ]
+  },
+  {
+    id: "late-arrival",
+    category: "Studio Policy",
+    question: "What happens if I arrive late to class?",
+    answer: LATE_ARRIVAL_POLICY
+  },
+  {
+    id: "response-time",
+    category: "Studio Policy",
+    question: "How long does it take to receive a response from Cave Modern Pilates?",
+    answer: [
+      "Please allow 24–48 hours for our team to respond to missed calls, text messages, and emails. We appreciate your patience as we work to assist each client.",
+      "If you have any questions or concerns regarding your membership, account, or studio policies, please email us at support@cavemodernpilates.com, and a member of our team will be happy to assist you."
+    ]
   },
   {
     id: "membership-classes",
@@ -1718,8 +1752,15 @@ function PoliciesPage() {
       <section className="policy-section section page-section">
         <div className="policy-copy">
           <h2>Cancellation Policy</h2>
-          <p>Reservations canceled less than twelve hours before class are treated as late cancellations. Package holders forfeit the reserved class credit.</p>
+          <p>Reservations canceled less than twelve hours before class are treated as late cancellations.</p>
+          <p>{LATE_CANCEL_POLICY}</p>
           <p>{CLASS_SWITCH_POLICY}</p>
+        </div>
+        <div className="policy-copy" id="late-arrival-policy">
+          <h2>Late Arrival Policy</h2>
+          {LATE_ARRIVAL_POLICY.map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
         </div>
         <div className="policy-copy" id="no-show-policy">
           <h2>No-Show Policy</h2>
@@ -1732,7 +1773,7 @@ function PoliciesPage() {
           <p>Mobile information and text-message consent are not shared with third parties or affiliates for marketing or promotional purposes. Text-message originator opt-in data and consent are excluded from all other data sharing.</p>
           <p>Cave does not sell personal information. Information is shared only with service providers needed for studio operations, payment processing, scheduling, customer support, and communications, with the advertising and analytics providers described below, or when required by law.</p>
           <p><strong>Advertising and analytics.</strong> The website uses cookies and tags from Meta (the Meta Pixel and Conversions API) and Google (Google Analytics and Google Ads) to understand how visitors use the site, measure whether ads lead to sign-ups and purchases, and show Cave ads to people who may be interested. These tools may receive the pages you visit, your browser and device information, your IP address, and, when you make a purchase, the purchase amount and a hashed (scrambled) version of your email address and studio customer ID. Text-message consent and phone numbers collected for texts are never shared with these tools. The site also uses Vercel Web Analytics, which sets no cookies and counts page visits, the referring site, and general device, browser, and country information without identifying you. You can limit ad tracking in your browser's cookie settings, in Meta's Ad Preferences, and in Google's My Ad Center.</p>
-          <p><strong>Email and text updates.</strong> Cave uses Klaviyo to send its emails and texts. If you are signed in, or Klaviyo recognizes your browser from a Cave email or signup form, it may record that you visited the site, viewed the memberships page or started a membership purchase, so Cave can send you relevant updates you have agreed to receive. Every marketing email has an unsubscribe link, and you can reply STOP to any text.</p>
+          <p><strong>Email and text updates.</strong> Cave uses Klaviyo to send its marketing emails and texts. Klaviyo uses cookies to remember your browser after you open a link in a Cave email, fill in a signup form, or view memberships while signed in; when you are signed in there, the site shares your account email address with Klaviyo. It may record that you visited the site, viewed the memberships page or started a membership purchase, so Cave can send you relevant updates you have agreed to receive. Every marketing email has an unsubscribe link, and you can reply STOP to any text.</p>
         </div>
         <div className="policy-copy" id="account-deletion">
           <h2>Cave app account deletion</h2>
