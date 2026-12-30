@@ -2,6 +2,11 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## Cave app activity disclosure — December 30, 2026
+- Codex owns the privacy-only update on cave/app-privacy-dec30 from d1946cb. Rami approved publication of the app privacy changes and store submissions.
+- /policies#privacy describes optional signed-in app activity sharing with Klaviyo. No changes to website tracking, consent, pricing, APIs or reservations. Match this paragraph in Cave 1.0.25 and keep activity off until permission.
+- Local tests passed 403/403 and npm run build passed. Verify the live policy before store submission. No real marketing events or client transactions authorized for testing.
+
 ## New Year, New You: 25% off the first month — 2026-12-30 (PR #63, merged on Rami's go as 30308ee)
 - Owner: Claude, branch claude/project-thread-4ycgve, based on main 114529c. Ask: Hala via Rami. Rami's terms (2026-12-30): January 1 through January 31, 2027 Central, new members only. Merging needs Rami's go.
 - MINDBODY CODE: NYNM25, already created by the studio, viewed read-only on 2026-12-30: active, January 1-31, 2027, 25%, single use per client, online checkout allowed, discount on 1 autopay, limited to the six regular 3 and 12-month membership pricing options. Its live result can only be checked from January 1. Until Mindbody returns the exact discount the site shows no offer and sells at regular prices; it rechecks at most every 10 minutes during the window.
