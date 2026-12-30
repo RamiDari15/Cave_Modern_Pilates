@@ -1,0 +1,53 @@
+/* New Year, New You (January 2027). */
+.ny-announcement{background:#efefe9;color:#171b16}
+.ny-announcement-name{font-weight:600}
+
+.ny-home{background:#f4efe7;color:#171b16;display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr)}
+.ny-home-photo{position:relative;display:block;overflow:hidden;min-height:760px}
+.ny-home-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 42%}
+.ny-home-copy{align-self:center;width:100%;max-width:720px;padding:clamp(56px,6vw,96px) clamp(28px,6vw,96px)}
+.ny-home h2{font-size:clamp(50px,6.4vw,100px);font-weight:400;letter-spacing:-.05em;line-height:.96;margin:0 0 28px}
+.ny-home .ny-home-offer{font-size:clamp(22px,2vw,30px);line-height:1.25;letter-spacing:-.02em;font-weight:500;margin:0 0 10px;color:#171b16}
+.ny-home .ny-home-who{font-size:16px;line-height:1.6;max-width:44ch;margin:0;color:#4f4a41}
+.ny-home-plans{width:100%;table-layout:fixed;border-collapse:collapse;margin:36px 0 34px;font-variant-numeric:tabular-nums}
+.ny-home-plans th,.ny-home-plans td{text-align:left;vertical-align:baseline;padding:18px 12px 18px 0;border-bottom:1px solid #171b1626}
+.ny-home-plans thead th{font-variant-numeric:normal;padding:0 12px 12px 0;font-size:14px;font-weight:500;color:#5c564c;border-color:#171b1666}
+.ny-home-plans tbody th{font-size:17px;font-weight:600}
+.ny-home-plans td{font-size:clamp(24px,2vw,30px);letter-spacing:-.035em}
+.ny-home-plans tbody span{display:block;margin-top:4px;font-size:14px;font-weight:400;letter-spacing:0;color:#5c564c}
+.ny-cta{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:14px 30px;border-radius:999px;background:#171b16;color:#fff;font-weight:600;font-size:16px;text-decoration:none}
+.ny-cta:hover{background:#30382b}
+.ny-cta:focus-visible{outline:2px solid #304a38;outline-offset:4px}
+
+.ny-lead{max-width:720px;margin:36px auto 0;padding:26px 30px;border-radius:26px;background:#efefe9;color:#171b16;text-align:left}
+.ny-lead h2{margin:0 0 10px;font-size:clamp(23px,2.4vw,31px);font-weight:500;letter-spacing:-.03em;line-height:1.18;color:#171b16}
+.ny-lead p{margin:0 0 10px;font-size:16px;line-height:1.6;color:#3b4236}
+.ny-lead .ny-terms{margin:0;font-size:13px;color:#555c50}
+.ny-then{margin:14px 0 0;font-size:15px;font-weight:600;color:#171b16}
+.ny-checkout{margin:0 0 16px;padding:14px 16px;border-radius:14px;background:#f1f2ee;color:#171b16;font-size:14px;line-height:1.55}
+.ny-checkout strong{display:block;font-size:16px}
+
+@media(max-width:1000px){.ny-announcement-detail{display:none}}
+@media(max-width:900px){
+ .ny-home{grid-template-columns:1fr}
+ .ny-home-photo{min-height:0;aspect-ratio:1/1;max-height:620px;width:100%}
+ .ny-home-photo img{object-position:50% 36%}
+ .ny-home-copy{max-width:680px;margin:0 auto;padding:40px 20px 56px}
+}
+@media(max-width:800px){.ny-lead{margin-inline:16px;padding:22px 20px}}
+@media(max-width:700px){
+ .ny-home h2{margin-bottom:20px}
+ .ny-home-plans{margin:28px 0}
+ .ny-home-plans tbody span{font-size:13px;white-space:nowrap}
+ .ny-home-plans th:first-child{width:28%}
+ .ny-home-plans th,.ny-home-plans td{padding-right:8px}
+ .ny-cta{width:100%}
+ .intro-announcement.ny-announcement>span:first-child{font-size:12px}
+ .ny-announcement-name{display:none}
+}
+@media(max-width:360px){
+ .ny-home-plans tbody th{font-size:15px}
+ .ny-home-plans td{font-size:20px}
+ .ny-home-plans thead th{font-size:13px}
+ .ny-home-plans tbody span{font-size:12px;letter-spacing:-.02em}
+}
