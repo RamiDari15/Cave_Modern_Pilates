@@ -65,11 +65,11 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - No app change needed: this is a web signup page that posts to Klaviyo.
 
 ## Klaviyo activity for the January emails and texts — 2026-12-30 (PR open, not merged)
-- Owner: Claude, branch claude/project-thread-y66dm1, based on main 481ed88. Merging needs Rami's go. Goes after PRs #60, #61, #64 and #63.
+- Owner: Claude, branch claude/project-thread-y66dm1, up to date with main 30308ee (PR #63). Merging needs Rami's go. Goes after PR #64.
 - Change: src/klaviyoEvents.js sends two activities to Klaviyo: "Viewed Memberships" (once per visit to /memberships) and "Started Membership Checkout" (Buy on a membership, never class packs). A signed-in client is matched by account email only; nobody's email or text consent changes. src/main.jsx calls it and adds one privacy paragraph about Klaviyo.
 - memberships.html now loads the Klaviyo script; before this only the home page did. Side effect: Klaviyo popups or visit tracking set for the whole site can now also run on /memberships.
 - Used by: two January-only Klaviyo automations. This change sends no message by itself.
-- Checks: npm test 366/366, npm run build passes, Klaviyo mocked. Not tested: delivery into the real Klaviyo account.
+- Checks: npm test 393/393, npm run build passes, built site driven by an independent tester with Klaviyo mocked. Not tested: delivery into the real Klaviyo account.
 - No app change needed: this is website-only marketing activity.
 
 ## Coordination
