@@ -41,4 +41,7 @@ test("guest and waitlist copy", () => {
   const waitlist = cancelConfirmCopy("waitlist", item("2026-12-08T18:00:00"), now);
   assert.equal(waitlist.question, "Leave the waitlist for Cave Sculpt on Tue, Dec 8 at 6:00 PM?");
   assert.equal(waitlist.keepLabel, "Stay on waitlist");
+  assert.match(waitlist.note, /back of the waitlist/);
+  const closed = cancelConfirmCopy("waitlist", item("2026-12-08T18:00:00"), Date.parse("2026-12-08T23:30:00Z"));
+  assert.match(closed.note, /waitlist is closed/);
 });

@@ -4,8 +4,10 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename } from "node:path";
 import { Readable } from "node:stream";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { createBookingGuard, isActiveClassBooking, isCancelledVisit } from "../src/bookingGuard.js";
+// Fixed clock: waitlists close before class, so the mock classes must be upcoming.
+mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-10T18:00:00Z") });
 // Synthetic identity, contracts and provider. Never contact Mindbody or charge.
 for (const key of Object.keys(process.env)) {
   if (/^(BOOKING_|MINDBODY_|SESSION_SECRET$|PUBLIC_BASE_URL$|SITE_URL$|VITE_SITE_URL$)/.test(key)) delete process.env[key];
