@@ -2,7 +2,7 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
-## New Year, New You: 25% off the first month — 2026-12-30 (PR #63, merged on Rami's go)
+## New Year, New You: 25% off the first month — 2026-12-30 (PR #63, merged on Rami's go as 30308ee)
 - Owner: Claude, branch claude/project-thread-4ycgve, based on main 114529c. Ask: Hala via Rami. Rami's terms (2026-12-30): January 1 through January 31, 2027 Central, new members only. Merging needs Rami's go.
 - MINDBODY CODE: NYNM25, already created by the studio, viewed read-only on 2026-12-30: active, January 1-31, 2027, 25%, single use per client, online checkout allowed, discount on 1 autopay, limited to the six regular 3 and 12-month membership pricing options. Its live result can only be checked from January 1. Until Mindbody returns the exact discount the site shows no offer and sells at regular prices; it rechecks at most every 10 minutes during the window.
 - Change: NEW_YEAR_WINDOW and helpers (src/promotionWindows.js); sitewide bar, home section, /memberships intro and discounted cards (src/NewYearPromo.jsx, src/newYear.css, src/main.jsx); exact first-month percent check (server/contract-catalog.mjs); catalog and purchase (server/api.mjs). While the offer is live, signed-out new clients can buy on /memberships with the no-login checkout already used on /newbie.
@@ -64,7 +64,7 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Checks: npm test 350/350, npm run build passes, built page driven at 390px and 1280px with Klaviyo mocked: consent and phone errors, failed save then retry, email only, email plus text, and the footer popup. No real Klaviyo signup was made.
 - No app change needed: this is a web signup page that posts to Klaviyo.
 
-## Four new FAQs from Hala — 2026-12-30 (PR open, not merged)
+## Four new FAQs from Hala — 2026-12-30 (PR #64, merged on Rami's go)
 - Owner: Claude, branch claude/project-thread-texij2, based on main 114529c. Ask: Hala via Rami. Release: the combined-test thread.
 - PR #62, which the waitlist answer depends on, is merged (1c7930c). Rami approved putting this PR live on 2026-12-30.
 - Change (FAQ_ITEMS in src/main.jsx): switching class times or coming off a waitlist, how the waitlist works, arriving late, and reply times. Hala's wording, except the waitlist question's typo ("when does it stop adding clients?"). The same text feeds the FAQ search data for Google.
