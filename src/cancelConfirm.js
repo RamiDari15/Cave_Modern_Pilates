@@ -1,3 +1,5 @@
+import { isWaitlistClosed } from "./waitlist.js";
+
 // Text and timing for the "are you sure?" step shown before a client cancels
 // a booking, a guest booking, or leaves a waitlist on the schedule.
 
@@ -37,7 +39,9 @@ export function cancelConfirmCopy(kind, classItem = {}, now = Date.now()) {
       eyebrow: "Leave waitlist",
       title: "Leave the waitlist?",
       question: `Leave the waitlist for ${classLine}?`,
-      note: "You will lose your place in line. If you rejoin later, you go to the back of the waitlist.",
+      note: isWaitlistClosed(classItem.startDateTime, new Date(now))
+        ? "This waitlist is closed, so you can’t rejoin it. If a spot is open, you can book it."
+        : "You will lose your place in line. If you rejoin later, you go to the back of the waitlist.",
       late: false,
       keepLabel: "Stay on waitlist",
       confirmLabel: "Leave waitlist",
