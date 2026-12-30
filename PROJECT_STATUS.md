@@ -11,6 +11,10 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - After an independent test: a click on Waitlist or Book while the page is still loading replaces the returned request, so it is sent once; the server answers 409 ALREADY_BOOKED instead of waitlisting someone already in the class (no extra Mindbody call; Cave Stretch has no same-day lookup, so it isn't covered).
 - Checks: see the PR. Not tested: a real sign-in or waitlist in Mindbody.
 - App: keep the waitlist choice through sign-in, handle CLASS_OPEN, and match the FAQ sentence.
+## Cave app activity disclosure — December 30, 2026
+- Codex owns the privacy-only update on cave/app-privacy-dec30 from d1946cb. Rami approved publication of the app privacy changes and store submissions.
+- /policies#privacy describes optional signed-in app activity sharing with Klaviyo. No changes to website tracking, consent, pricing, APIs or reservations. Match this paragraph in Cave 1.0.25 and keep activity off until permission.
+- Local tests passed 403/403 and npm run build passed. Verify the live policy before store submission. No real marketing events or client transactions authorized for testing.
 
 ## New Year, New You: 25% off the first month — 2026-12-30 (PR #63, merged on Rami's go as 30308ee)
 - Owner: Claude, branch claude/project-thread-4ycgve, based on main 114529c. Ask: Hala via Rami. Rami's terms (2026-12-30): January 1 through January 31, 2027 Central, new members only. Merging needs Rami's go.
