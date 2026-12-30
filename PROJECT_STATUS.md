@@ -2,6 +2,32 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## New Year, New You: 25% off the first month — 2026-12-30 (PR #63, merged on Rami's go)
+- Owner: Claude, branch claude/project-thread-4ycgve, based on main 114529c. Ask: Hala via Rami. Rami's terms (2026-12-30): January 1 through January 31, 2027 Central, new members only. Merging needs Rami's go.
+- MINDBODY CODE: NYNM25, already created by the studio, viewed read-only on 2026-12-30: active, January 1-31, 2027, 25%, single use per client, online checkout allowed, discount on 1 autopay, limited to the six regular 3 and 12-month membership pricing options. Its live result can only be checked from January 1. Until Mindbody returns the exact discount the site shows no offer and sells at regular prices; it rechecks at most every 10 minutes during the window.
+- Change: NEW_YEAR_WINDOW and helpers (src/promotionWindows.js); sitewide bar, home section, /memberships intro and discounted cards (src/NewYearPromo.jsx, src/newYear.css, src/main.jsx); exact first-month percent check (server/contract-catalog.mjs); catalog and purchase (server/api.mjs). While the offer is live, signed-out new clients can buy on /memberships with the no-login checkout already used on /newbie.
+- New member = no active, paused (suspended) or upcoming membership at purchase time (one client-info read, 3 Mindbody calls, only on a membership purchase during the window). Past members qualify. If the contracts lookup fails, the discounted purchase is refused with no charge. Current members see and pay regular prices.
+- Checks: npm test 361/361 (new tests/new-year-offer.test.mjs, mocked Mindbody), npm run build passes, built site driven at 390px and 1280px with a mocked API for before, during and after the window, no promo code, new client, signed-in buyer and current member. Nothing was run against live Mindbody and nobody was charged.
+- Home section redesign (Rami, 2026-12-30): empty studio photo (assets/new-year-2027.webp, resized from the existing cave-newbie.jpg; Rami asked for no owner photo) beside the offer and first-month prices for both the 3 and 12-month plans. Viewed from 320px to 1600px. The 10px sideways overflow at 320px is the same with the offer off.
+- App: the catalog's firstPaymentAmountTotal and promotion fields carry the offer, and the purchase route applies it from the quote. Risk: the catalog shows the discount to everyone, so in an app that has not been updated a current member buying another membership is refused (no charge) and sent to the studio. See the app prompt in the PR.
+
+## Spend account credit at checkout — 2026-12-30 (PR #61, merged on Rami's go as 78e7cf5)
+- Owner: Claude, branch claude/project-thread-c4x91o, based on main 114529c. Rami chose this option for Hala's request that gift card money work at website checkout. Merging needs Rami's go.
+- How it works: staff move a gift card's value to the client's Mindbody account credit (Point of Sale). The cart then shows "Use my account credit"; a saved card covers any remainder in the same sale. Buy Now shows the credit and sends the client to the cart. The option is hidden when there is no credit.
+- Safety (server/api.mjs, src/accountCredit.js): the server re-reads the balance and the Mindbody total, caps credit at the balance, and refuses without charging if either can't be confirmed or the card amount differs from what the client was shown. Checkout without credit sends the same payment as before.
+- New route GET /api/client/account-credit (Vercel wrapper included). One extra Mindbody call when a signed-in client opens the cart or Buy Now, and one more only when credit is used.
+- Checks: npm test and npm run build pass (tests/account-credit-checkout.test.mjs is new); cart and Buy Now clicked through at 1280px and 390px with a mocked API.
+- UNPROVEN: no live Mindbody sale was made. The DebitAccount payment type and /client/clientaccountbalances come from published API details, so the first real use must be checked in Mindbody.
+- Limits: classes and packs only, not memberships. Two checkouts at the same moment could both read the same balance.
+- App impact: matching change needed (prompt in the PR).
+
+## Know your springs on Our Reformer — 2026-12-30 (PR #60, merged on Rami's go as 985610a)
+- Owner: Claude, branch claude/project-thread-uv99vl, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go.
+- Change: new last section on /meet-your-reformer using Hala's full-size image (assets/reformer-springs.jpg) with the weights as text beside it (src/reformerContent.json only, same layout as the other sections). An earlier drawn version on this branch was replaced.
+- Weights from Hala's graphic: Silver 4 lbs, White 6 lbs, Grey 8 lbs, Black 22 lbs, Blue 88 lbs. Rami confirmed Blue 88 on 2026-12-30. No other spring weights appear on the site.
+- Checks: npm test 350/350, npm run build passes. An independent tester passed the page at 320, 390, 820, 1280px and landscape phone (Chromium only, not the live site). The existing footer runs 4px wide at 320px, same as on main; not changed here.
+- App: match this section only if the app has a reformer guide.
+
 ## Class-switch policy and Arms & Abs — 2026-12-29 (PR #57, merged on Rami's "merge" 2026-12-30)
 - Owner: Claude, branch claude/project-thread-kwc7jv, based on main ec2750d. Ask: Hala's Dec 24 email via Rami. Merging needs Rami's go.
 - Policy: Hala's sentence (switching class within 12 hours counts as a late cancellation, $20 fee unless a waiver is available) is CLASS_SWITCH_POLICY in src/studioPolicies.js, shown on /policies, in the FAQ "What happens if I late cancel?" and in the assistant's cancellation reply. Text only; no fee or booking logic changed.
