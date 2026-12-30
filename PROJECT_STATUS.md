@@ -61,7 +61,7 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Checks: npm test 359/359 (new tests/waitlist-cutoff.test.mjs; three older waitlist/booking tests now use a fixed clock because their mock classes were in the past), npm run build passes, built /schedule with a mocked API at 390px and 1280px. Two independent testers checked it; their findings (job retry and false success, home page label, already-waitlisted label, and a /schedule crash introduced while fixing those) are fixed. Nothing was run against live Mindbody.
 - App impact: yes, prompt in the PR.
 
-## Signup page styling, /join and /sms — 2026-12-29 (PR open, not merged)
+## Signup page styling, /join and /sms — 2026-12-29 (PR #59, merged as 114529c)
 - Owner: Claude, branch claude/project-thread-0cn2rz, based on main d567c87. Rami sent a screenshot of /join and asked for the styling to be fixed. Merging needs Rami's go.
 - Cause: the later .section rule overrode .sms-signup-page, so the dark band stopped at the content width (white strips at the sides) and a full-height minimum left empty space around the card. /sms had the same problem.
 - Change (src/styles.css only): full-width band, less empty space, lighter heading with normal spacing, and no browser-default border or font on the signup button (also in the website popup).
@@ -73,6 +73,14 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Change: new /join page (JoinPage in src/main.jsx, join.html, vite.config.js). The popup's form is now a shared component, CaveUpdatesForm, used by both the popup and /join. Same Klaviyo lists (email St7Lbx, SMS VAdfe9), same separate consent boxes and wording; the number stays optional. /sms is unchanged and still texts only. Hidden from search like /sms.
 - Checks: npm test 350/350, npm run build passes, built page driven at 390px and 1280px with Klaviyo mocked: consent and phone errors, failed save then retry, email only, email plus text, and the footer popup. No real Klaviyo signup was made.
 - No app change needed: this is a web signup page that posts to Klaviyo.
+
+## Klaviyo activity for the January emails and texts — 2026-12-30 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-y66dm1, up to date with main 7632b47 (PR #64). Merging needs Rami's go.
+- Change: src/klaviyoEvents.js sends two activities to Klaviyo: "Viewed Memberships" (once per visit to /memberships) and "Started Membership Checkout" (Buy on a membership, never class packs). A signed-in client is matched by account email only; nobody's email or text consent changes. src/main.jsx calls it and adds one privacy paragraph about Klaviyo.
+- memberships.html now loads the Klaviyo script; before this only the home page did. Side effect: Klaviyo popups or visit tracking set for the whole site can now also run on /memberships.
+- Used by: two January-only Klaviyo automations. This change sends no message by itself.
+- Checks: npm test 393/393, npm run build passes, built site driven by an independent tester with Klaviyo mocked. Not tested: delivery into the real Klaviyo account.
+- No app change needed: this is website-only marketing activity.
 
 ## Four new FAQs from Hala — 2026-12-30 (PR #64, merged on Rami's go)
 - Owner: Claude, branch claude/project-thread-texij2, based on main 114529c. Ask: Hala via Rami. Release: the combined-test thread.
