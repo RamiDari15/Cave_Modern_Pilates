@@ -47,7 +47,7 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Setup in Vercel (Rami): LATE_CANCEL_MODE = "test:<client id>" for one client, then "on". Unset or "off" means today's behavior and no extra Mindbody calls. When on: 1 extra Mindbody call per cancel.
 - Mindbody setup (view only, 2026-12-30): the $20 fee and 12-hour window are on, and late-cancel exemptions are set: 1 for founding and 3 and 6 month unlimited, 2 for 12 month unlimited, none for 4 and 8 class plans.
 - UNPROVEN until the one-client test: that Mindbody charges and exempts a late cancel sent by the website the same way.
-- MUST BE SOLVED BEFORE "on": Rami's rule is that pack holders pay $20 and keep the class credit, but a Mindbody late cancel uses up the class (confirmed on an 8 class plan). No setting or documented Public API call was found that prevents it. This already affects pack holders who cancel late in Mindbody itself.
+- Pack credits: Rami's rule is that pack holders pay $20 and keep the class credit, but a Mindbody late cancel uses up the class (confirmed on an 8 class plan). No setting or documented Public API call was found that prevents it. This already affects pack holders who cancel late in Mindbody itself. Rami chose on 2026-12-30 that the front desk returns the class by hand. Staff must be doing this before "on".
 - Checks: npm test 403/403 on main afc3a6a plus this change (new tests/late-cancel.test.mjs), npm run build passes. Nothing was run against live Mindbody.
 - App impact: yes, prompt in the PR.
 
