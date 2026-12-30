@@ -43,7 +43,7 @@ export async function clearEarlyWaitlists(deps, now = new Date()) {
   });
   // An unreadable answer must not look like a quiet night.
   if (!Array.isArray(data?.Classes)) throw deps.httpError(502, "Mindbody did not return a class list.");
-  const early = deps.firstListByKey(data, "Classes")
+  const early = data.Classes
     .filter((item) => !item.IsCanceled && Number(item.Id) > 0)
     .filter((item) => String(item.StartDateTime).startsWith(date) && isEarlyClass(item.StartDateTime))
     // A missing count is checked rather than assumed empty.
@@ -75,12 +75,14 @@ async function waitlistEntries(classIds, token, deps) {
     token,
     params: { "request.classIds": classIds, "request.limit": PAGE }
   });
-  if (!Array.isArray(data?.WaitlistEntries) && !Array.isArray(data?.WaitListEntries)) {
+  const listed = data?.WaitlistEntries || data?.WaitListEntries;
+  if (!Array.isArray(listed)) {
     throw deps.httpError(502, "Mindbody did not return the waitlist.");
   }
   const wanted = new Set(classIds);
   // Never trust the filter alone: an entry for any other class must not be removed.
-  return [...deps.firstListByKey(data, "WaitlistEntries"), ...deps.firstListByKey(data, "WaitListEntries")]
+  return listed
     .map((entry) => ({ id: Number(entry.Id), classId: Number(entry.ClassId || entry.Class?.Id) }))
-    .filter((entry) => entry.id > 0 && wanted.has(entry.classId));
+    .filter((entry) => entry.id > 0 && wanted.has(entry.classId))
+    .filter((entry, index, all) => all.findIndex((other) => other.id === entry.id) === index);
 }

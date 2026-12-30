@@ -18,13 +18,11 @@ test("early classes close at 11 PM the night before, others 1 hour before", () =
   assert.equal(isWaitlistClosed("2027-01-05T09:00:00", new Date("2027-01-05T14:00:00Z")), true);
 });
 
-const firstListByKey = (data, key) => data?.[key] || [];
 function studio({ classes, entries, ignoreRemoval = false }) {
   const calls = [];
   return {
     calls,
     deps: {
-      firstListByKey,
       getMindbodyActionToken: async () => "token",
       httpError: (status, message) => Object.assign(new Error(message), { status }),
       bookingRequest: async (path, { params }) => {
@@ -55,6 +53,10 @@ test("11 PM job clears only tomorrow's early waitlists", async () => {
   const { deps, calls } = studio({ classes, entries });
   assert.deepEqual(await clearEarlyWaitlists(deps, elevenPm), { date: day, classIds: [1, 2], removed: 3, remaining: 0 });
   assert.deepEqual(calls.removed, [11, 12, 21]);
+  // Repeated entries are counted and removed once.
+  const twice = studio({ classes, entries: [...entries, ...entries] });
+  assert.equal((await clearEarlyWaitlists(twice.deps, elevenPm)).removed, 3);
+  assert.deepEqual(twice.calls.removed, [11, 12, 21]);
   assert.equal(calls.length, 4);
 });
 
