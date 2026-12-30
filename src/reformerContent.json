@@ -74,5 +74,33 @@
     "alt": "Back corner of the reformer, labeled: the back platform and the grey Cave straps hanging from the back post.",
     "eyebrow": "BACK OF THE REFORMER",
     "title": "Where you finish."
+  },
+  {
+    "terms": [
+      {
+        "title": "Silver",
+        "body": "4 lbs"
+      },
+      {
+        "title": "White",
+        "body": "6 lbs"
+      },
+      {
+        "title": "Grey",
+        "body": "8 lbs"
+      },
+      {
+        "title": "Black",
+        "body": "22 lbs"
+      },
+      {
+        "title": "Blue",
+        "body": "88 lbs"
+      }
+    ],
+    "image": "reformer-springs.jpg",
+    "alt": "Know Your Springs guide showing the five Cave reformer springs by color: silver, white, grey, black, and blue.",
+    "eyebrow": "A SIMPLE GUIDE TO REFORMER RESISTANCE",
+    "title": "Know your springs."
   }
 ]

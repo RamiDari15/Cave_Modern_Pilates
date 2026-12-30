@@ -2,6 +2,13 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## Know your springs on Our Reformer — 2026-12-30 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-uv99vl, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go.
+- Change: new last section on /meet-your-reformer using Hala's full-size image (assets/reformer-springs.jpg) with the weights as text beside it (src/reformerContent.json only, same layout as the other sections). An earlier drawn version on this branch was replaced.
+- Weights from Hala's graphic: Silver 4 lbs, White 6 lbs, Grey 8 lbs, Black 22 lbs, Blue 88 lbs. Rami confirmed Blue 88 on 2026-12-30. No other spring weights appear on the site.
+- Checks: npm test 350/350, npm run build passes. An independent tester passed the page at 320, 390, 820, 1280px and landscape phone (Chromium only, not the live site). The existing footer runs 4px wide at 320px, same as on main; not changed here.
+- App: match this section only if the app has a reformer guide.
+
 ## Class-switch policy and Arms & Abs — 2026-12-29 (PR #57, merged on Rami's "merge" 2026-12-30)
 - Owner: Claude, branch claude/project-thread-kwc7jv, based on main ec2750d. Ask: Hala's Dec 24 email via Rami. Merging needs Rami's go.
 - Policy: Hala's sentence (switching class within 12 hours counts as a late cancellation, $20 fee unless a waiver is available) is CLASS_SWITCH_POLICY in src/studioPolicies.js, shown on /policies, in the FAQ "What happens if I late cancel?" and in the assistant's cancellation reply. Text only; no fee or booking logic changed.
