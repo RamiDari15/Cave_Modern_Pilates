@@ -77,7 +77,7 @@ async function request(path, body) {
   return { status: res.statusCode, headers, body: JSON.parse(output) };
 }
 const buy = (overrides = {}, plan = PLANS[0]) => request("/api/pricing/contracts/purchase", {
-  checkoutVersion: 2, contractId: String(plan[0]), quote: supportedMembershipQuote(discounted(plan), OPTIONS), promoCode: "NEWYEAR25",
+  checkoutVersion: 2, contractId: String(plan[0]), quote: supportedMembershipQuote(discounted(plan), OPTIONS), promoCode: "NYNM25",
   acceptTerms: true, acceptWaiver: true, storedCardLastFour: "1234", ...overrides });
 const purchases = () => calls.filter((call) => call.path.endsWith("/purchasecontract"));
 
@@ -86,7 +86,7 @@ test("the offer covers January 1 through January 31, studio time", () => {
   assert.equal(isNewYearOfferActive(Date.parse("2027-01-01T00:00:00-06:00")), true);
   assert.equal(isNewYearOfferActive(Date.parse("2027-01-31T23:59:59-06:00")), true);
   assert.equal(isNewYearOfferActive(Date.parse("2027-02-01T00:00:00-06:00")), false);
-  assert.equal(hasNewYearOffer({ kind: "contract", promotion: { code: "NEWYEAR25" } }, NEW_YEAR_WINDOW.endsAt), false);
+  assert.equal(hasNewYearOffer({ kind: "contract", promotion: { code: "NYNM25" } }, NEW_YEAR_WINDOW.endsAt), false);
 });
 
 test("only an exact 25% off month one is accepted, for all six memberships", () => {
@@ -115,7 +115,7 @@ test("a new member is charged with the promo code applied once", async () => {
     const result = await buy({}, plan);
     assert.equal(result.status, 200, JSON.stringify(result.body));
     assert.equal(purchases().length, 1);
-    assert.equal(purchases()[0].body.PromotionCode, "NEWYEAR25");
+    assert.equal(purchases()[0].body.PromotionCode, "NYNM25");
     assert.equal(purchases()[0].body.ContractId, plan[0]);
   }
 });
@@ -123,7 +123,7 @@ test("a new member is charged with the promo code applied once", async () => {
 test("the app gets the discount from the quote alone, without sending a code", async () => {
   const result = await buy({ promoCode: undefined });
   assert.equal(result.status, 200);
-  assert.equal(purchases()[0].body.PromotionCode, "NEWYEAR25");
+  assert.equal(purchases()[0].body.PromotionCode, "NYNM25");
 });
 
 test("current and upcoming members can't use it, but can still buy at the regular price", async () => {
@@ -162,7 +162,7 @@ test("a purchase on the last evening starts January 31, not February 1", async (
 test("a past member qualifies", async () => {
   clientContracts = [{ Id: 9, ContractName: "8 Class Membership - 3 Month Contract", StartDate: "2026-06-01", EndDate: "2026-09-01", TerminationDate: "2026-09-01" }];
   assert.equal((await buy()).status, 200);
-  assert.equal(purchases()[0].body.PromotionCode, "NEWYEAR25");
+  assert.equal(purchases()[0].body.PromotionCode, "NYNM25");
 });
 
 test("nothing is charged when the discount or membership status can't be confirmed", async () => {
@@ -197,7 +197,7 @@ test("the catalog shows the offer only once Mindbody confirms it, rechecking eve
   const live = await request("/api/pricing/catalog");
   for (const [id, , , monthly, first] of PLANS) {
     const item = live.body.catalog.memberships.find((entry) => entry.id === String(id));
-    assert.equal(item.promotion.code, "NEWYEAR25");
+    assert.equal(item.promotion.code, "NYNM25");
     assert.equal(item.firstPaymentAmountTotal, first);
     assert.equal(item.price, `$${monthly}.00`);
   }

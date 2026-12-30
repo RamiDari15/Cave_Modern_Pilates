@@ -76,7 +76,7 @@ export const NEW_YEAR_WINDOW = Object.freeze({
   startsAt: Date.parse("2027-01-01T00:00:00-06:00"),
   endsAt: Date.parse("2027-02-01T00:00:00-06:00")
 });
-export const NEW_YEAR_PROMO_CODE = "NEWYEAR25";
+export const NEW_YEAR_PROMO_CODE = "NYNM25";
 export const NEW_YEAR_PERCENT_OFF = 25;
 export const NEW_YEAR_LAST_DAY = "January 31";
 

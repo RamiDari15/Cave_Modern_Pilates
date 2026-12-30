@@ -1,5 +1,6 @@
 import React from "react";
 import { NEW_YEAR_LAST_DAY, NEW_YEAR_PERCENT_OFF, hasNewYearOffer } from "./promotionWindows";
+import newYearPhoto from "../assets/new-year-2027.webp";
 import "./newYear.css";
 
 // New Year, New You (January 2027). These only render while the offer window is
@@ -34,27 +35,31 @@ export function NewYearAnnouncement({ href }) {
   </a>;
 }
 
-const PLAN_ROWS = [["4 classes a month", /\b4\s*class/i], ["8 classes a month", /\b8\s*class/i], ["Unlimited classes", /unlimited/i]];
+const PLAN_ROWS = [["4 classes", "a month", /\b4\s*class/i], ["8 classes", "a month", /\b8\s*class/i], ["Unlimited", "classes", /unlimited/i]];
 
 export function NewYearHomeBand({ offers, href }) {
-  const rows = PLAN_ROWS.map(([label, pattern]) => {
-    const lowest = offers.filter((item) => pattern.test(item.name)).sort((a, b) => a.firstPaymentAmountTotal - b.firstPaymentAmountTotal)[0];
-    return lowest ? { label, lowest } : null;
+  const terms = [...new Set(offers.map((item) => item.commitmentMonths))].sort((a, b) => a - b);
+  const rows = PLAN_ROWS.map(([label, detail, pattern]) => {
+    const plans = offers.filter((item) => pattern.test(item.name));
+    return plans.length ? { label, detail, plans } : null;
   }).filter(Boolean);
   return <section className="ny-home" aria-labelledby="ny-home-title">
-    <div className="ny-home-inner">
-      <div className="ny-home-copy">
-        <h2 id="ny-home-title">New Year,<br />New You</h2>
-        <p>New members get {NEW_YEAR_PERCENT_OFF}% off the first month of any membership through {NEW_YEAR_LAST_DAY}.</p>
-        <a className="ny-cta" href={href}>Choose a membership</a>
-      </div>
-      <ul className="ny-home-plans">
-        {rows.map(({ label, lowest }) => <li key={label}><a href={href}>
-          <span className="ny-plan-name">{label}</span>
-          <span className="ny-plan-price"><strong>{money(lowest.firstPaymentAmountTotal)}</strong> first month</span>
-          <span className="ny-plan-then">then {money(lowest.recurringPaymentAmountTotal)}/month, {lowest.commitmentMonths}-month commitment</span>
-        </a></li>)}
-      </ul>
+    <a className="ny-home-photo" href={href} tabIndex={-1} aria-hidden="true"><img src={newYearPhoto} alt="" width="1100" height="1650" loading="lazy" decoding="async" /></a>
+    <div className="ny-home-copy">
+      <h2 id="ny-home-title">New Year, <br />New You</h2>
+      <p className="ny-home-offer">{NEW_YEAR_PERCENT_OFF}% off your first month</p>
+      <p className="ny-home-who">For new members, and past members coming back, on any 3 or 12-month membership through {NEW_YEAR_LAST_DAY}.</p>
+      <table className="ny-home-plans">
+        <thead><tr><th scope="col">First month</th>{terms.map((months) => <th scope="col" key={months}>{months}-month plan</th>)}</tr></thead>
+        <tbody>{rows.map(({ label, detail, plans }) => <tr key={label}>
+          <th scope="row">{label}<span>{detail}</span></th>
+          {terms.map((months) => {
+            const plan = plans.find((item) => item.commitmentMonths === months);
+            return <td key={months}>{plan ? <>{money(plan.firstPaymentAmountTotal)}<span>then {money(plan.recurringPaymentAmountTotal)}/month</span></> : null}</td>;
+          })}
+        </tr>)}</tbody>
+      </table>
+      <a className="ny-cta" href={href}>Choose a membership</a>
     </div>
   </section>;
 }
