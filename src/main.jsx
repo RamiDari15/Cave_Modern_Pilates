@@ -1,6 +1,7 @@
 import blackFridayBubble from "../assets/black-friday-bubble-source.png";
 import blackFridayImage from "../assets/black-friday-sale.png";
 import BlackFridayPage from "./BlackFridayPage.jsx";
+import { splitAccountCredit } from "./accountCredit.js";
 import { BlackFridayCategoryCallout, BlackFridayCompactBand, BlackFridayHomeBand } from "./BlackFridayPromo.jsx";
 import { isClassVisible } from "./scheduleVisibility.js";
 import { cancelConfirmCopy } from "./cancelConfirm.js";
@@ -2188,6 +2189,23 @@ function useSavedCards(clientSession) {
   return { cards, loaded, refresh: () => setRefreshTick((n) => n + 1) };
 }
 
+// Credit on the client's studio account, such as a gift card the desk loaded.
+// Read only while a checkout is open, to keep Mindbody calls down.
+function useAccountCredit(enabled) {
+  const [accountCredit, setAccountCredit] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let isMounted = true;
+    apiRequest("/api/client/account-credit")
+      .then((data) => { if (isMounted) setAccountCredit(Number(data.accountCredit) || 0); })
+      .catch(() => {});
+    return () => { isMounted = false; };
+  }, [enabled]);
+
+  return [accountCredit, setAccountCredit];
+}
+
 function AddCardForm({ clientSession, onSuccess, onCancel }) {
   const emptyForm = { number: "", expiry: "", cardHolder: "", address: "", city: "", state: "", postalCode: "" };
   const [form, setForm] = useState(emptyForm);
@@ -3076,6 +3094,8 @@ function PricingCard({ item, category, savedCards, cardsLoaded, clientSession, o
   const membershipPromoEligible = isContract && ["120", "104", "122"].includes(String(item.id)) && isBlackFridaySaleActive();
   const membershipPromoVerified = membershipPromoEligible && Number.isFinite(item.recurringPaymentAmountTotal) && Number.isFinite(item.firstPaymentAmountTotal) && Math.abs(Number(item.recurringPaymentAmountTotal) - Number(item.firstPaymentAmountTotal) - 30) < 0.01;
   const promoEligible = !isContract && isAnyClassPack(item);
+  // Account credit is spent in the cart, so Buy Now points clients there.
+  const [accountCredit] = useAccountCredit(showModal && !isContract && Boolean(onAddToCart) && Boolean(clientSession?.signedIn));
   const itemAmount = moneyValue(item.price);
   const discountedAmount = appliedPromo && promoEligible ? itemAmount * 0.85 : itemAmount;
   const titleLines = category.key === "privateSessions" ? [item.sessions === 1 ? "Single Session" : `${item.sessions} Session Pack`] : category.introOffer ? ["14 days unlimited"] : pricingTitleLines(item, category);
@@ -3363,6 +3383,14 @@ const payload = isContract
               </div>
             ) : (
               <>
+                {accountCredit > 0 ? (
+                  <div className="payment-safe-box">
+                    <p className="payment-safe-note"><strong>You have ${accountCredit.toFixed(2)} of account credit.</strong></p>
+                    <button className="payment-add-card" type="button" disabled={isLoading} onClick={() => { setShowModal(false); onAddToCart(); }}>
+                      Use Credit in Cart
+                    </button>
+                  </div>
+                ) : null}
                 {promoEligible || isContract ? (
                   <div className="payment-safe-box">
                     <label className="payment-safe-field">
@@ -3498,6 +3526,8 @@ function CartDrawer({ cart, clientSession, savedCards, cardsLoaded, onCardAdded 
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState("");
   const [promoState, setPromoState] = useState({ type: "", message: "" });
+  const [accountCredit, setAccountCredit] = useAccountCredit(Boolean(clientSession?.signedIn));
+  const [useCredit, setUseCredit] = useState(false);
   const closeTimerRef = React.useRef(null);
 
   useEffect(() => {
@@ -3530,6 +3560,12 @@ function CartDrawer({ cart, clientSession, savedCards, cardsLoaded, onCardAdded 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartItemsKey, clientSession?.signedIn, appliedPromo]);
 
+  // Credit is only offered on a total Mindbody has confirmed.
+  const totalConfirmed = !quoteState.loading && Boolean(cartItemsKey) && quoteState.verifiedKey === cartItemsKey;
+  const creditSelected = useCredit && accountCredit > 0;
+  const { creditApplied, cardAmount } = splitAccountCredit(quoteState.grandTotal, creditSelected ? accountCredit : 0);
+  const cardNeeded = cardAmount > 0;
+
 const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
   ? manualLastFour
   : selectedCard;
@@ -3557,19 +3593,23 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
 
   const handleCheckout = async () => {
     const lastFour = effectiveLastFour.replace(/\D/g, "");
-    if (!/^\d{4}$/.test(lastFour)) {
+    if (cardNeeded && !/^\d{4}$/.test(lastFour)) {
       setCheckoutState({ type: "error", message: savedCards.length ? "Please select a saved card." : "Enter the last 4 digits of your card." });
       return;
     }
     setCheckoutState({ type: "loading", message: "Processing payment..." });
     const trackingEventId = newTrackingEventId();
     try {
-      const result = await apiRequest("/api/cart/checkout", { method: "POST", body: { items: cart.items, storedCardLastFour: lastFour, trackingEventId, ...(appliedPromo ? { promoCode: appliedPromo } : {}) } });
+      const result = await apiRequest("/api/cart/checkout", { method: "POST", body: { items: cart.items, ...(cardNeeded ? { storedCardLastFour: lastFour } : {}), ...(creditSelected ? { useAccountCredit: true, expectedCardAmount: cardAmount } : {}), trackingEventId, ...(appliedPromo ? { promoCode: appliedPromo } : {}) } });
       trackConversionReceipt(result.tracking, clientSession?.user?.email);
-      setCheckoutState({ type: "success", message: "Purchase complete!" });
+      setCheckoutState({ type: "success", message: result.creditApplied > 0 ? `Purchase complete! $${result.creditApplied.toFixed(2)} of account credit was used.` : "Purchase complete!" });
       cart.clear();
     } catch (err) {
       if (err.loginUrl) { window.location.href = err.loginUrl; return; }
+      if (err.data?.code === "ACCOUNT_CREDIT_CHANGED") {
+        setAccountCredit(Number(err.data.accountCredit) || 0);
+        setQuoteState((s) => ({ ...s, grandTotal: err.data.grandTotal ?? s.grandTotal }));
+      }
       setCheckoutState({ type: "error", message: friendlyApiErrorMessage(err, "Checkout failed. Please try again.") });
     }
   };
@@ -3606,7 +3646,15 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
           {quoteState.loading ? (
             <p className="cart-total-loading">Calculating...</p>
           ) : (
-            <div className="cart-total-row"><span>Total</span><strong>${quoteState.grandTotal.toFixed(2)}</strong></div>
+            <>
+              <div className="cart-total-row"><span>Total</span><strong>${quoteState.grandTotal.toFixed(2)}</strong></div>
+              {creditApplied > 0 && checkoutState.type !== "success" ? (
+                <>
+                  <div className="cart-total-row"><span>Account credit</span><span>-${creditApplied.toFixed(2)}</span></div>
+                  <div className="cart-total-row"><span>Due on card</span><strong>${cardAmount.toFixed(2)}</strong></div>
+                </>
+              ) : null}
+            </>
           )}
         </div>
 
@@ -3640,7 +3688,14 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
                 {promoState.message ? <p className={`form-status ${promoState.type}`}>{promoState.message}</p> : null}
               </div>
             ) : null}
-            <div className="cart-payment">
+            {accountCredit > 0 ? (
+              <label className="cart-credit">
+                <input type="checkbox" checked={useCredit} disabled={checkoutState.type === "loading"}
+                  onChange={(e) => { setUseCredit(e.target.checked); setCheckoutState({ type: "", message: "" }); }} />
+                <span>Use my account credit (${accountCredit.toFixed(2)} available)</span>
+              </label>
+            ) : null}
+            {cardNeeded ? <div className="cart-payment">
               {cardsLoaded && savedCards.length > 0 ? (
                 <>
                   <label className="payment-safe-field">
@@ -3675,11 +3730,11 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
                   {cardsLoaded && savedCards.length === 0 ? "Add Card to Studio Account" : "Add / Update Card"}
                 </button>
               )}
-            </div>
+            </div> : null}
             {checkoutState.message ? <p className={`form-status ${checkoutState.type}`}>{checkoutState.message}</p> : null}
             <button className="pill-button black cart-checkout-btn" type="button"
-              disabled={checkoutState.type === "loading" || cart.items.length === 0 || (requiresIntroQuote && (quoteState.loading || quoteState.verifiedKey !== cartItemsKey))} onClick={handleCheckout}>
-              {checkoutState.type === "loading" ? "Processing..." : `Complete Purchase · $${quoteState.grandTotal.toFixed(2)}`}
+              disabled={checkoutState.type === "loading" || cart.items.length === 0 || (creditSelected && !totalConfirmed) || (requiresIntroQuote && (quoteState.loading || quoteState.verifiedKey !== cartItemsKey))} onClick={handleCheckout}>
+              {checkoutState.type === "loading" ? "Processing..." : `Complete Purchase · $${cardAmount.toFixed(2)}`}
             </button>
           </>
         ) : (
