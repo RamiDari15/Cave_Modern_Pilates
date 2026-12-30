@@ -16,7 +16,7 @@ import { CLASS_SWITCH_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "../src/studioPol
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "../src/phone.js";
 import { getGuestPassPeriod, isGuestPassRestrictedClass } from "../src/guestPass.js";
 import { sameAmount, splitAccountCredit } from "../src/accountCredit.js";
-import { isBlackFridaySaleActive, isBlackFridayServiceReady, isBlackFridayOffer, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible } from "../src/promotionWindows.js";
+import { NEW_YEAR_PERCENT_OFF, NEW_YEAR_PROMO_CODE, isNewYearOfferActive, isBlackFridaySaleActive, isBlackFridayServiceReady, isBlackFridayOffer, isBackToSchoolPromotionActive, isPricingItemCurrentlyVisible } from "../src/promotionWindows.js";
 import { cartPurchaseEvents, buildMetaEvent, recordConversion } from "./adConversions.mjs";
 import { supportedMembershipQuote, membershipQuoteMatches, normalizeMindbodyContract } from "./contract-catalog.mjs";
 import { clientCompletedClassCount, clientMilestones, handleFrontDeskRequest, hasFrontDeskSession } from "./frontDesk.mjs";
@@ -126,6 +126,8 @@ function pricingCatalogCacheControl(nowMs = Date.now()) {
   const seconds = Math.max(1, Math.floor(msUntilStudioMidnight(nowMs) / 1000));
   return `public, max-age=0, s-maxage=${seconds}, stale-if-error=3600`;
 }
+
+const NEW_YEAR_RECHECK_MS = 10 * 60 * 1000;
 
 const CLASS_PACK_PROMOTIONS = Object.freeze({
   BACKTOSCHOOL15: 15,
@@ -3058,7 +3060,7 @@ const clientPayload = compactObject({
     if (path === "/api/pricing/catalog" && request.method === "GET") {
 
       if (pricingCatalogCache.data && pricingCatalogCache.expiresAt > Date.now()) {
-  sendPublicJson(response, 200, pricingCatalogCache.data.source === "live" ? pricingCatalogCacheControl() : "no-store", { ...pricingCatalogCache.data, catalog: { ...pricingCatalogCache.data.catalog, blackFriday: isBlackFridaySaleActive() ? pricingCatalogCache.data.catalog.blackFriday || [] : [] }, membershipCheckoutEnabled: process.env.MINDBODY_CONTRACT_PRICES_VERIFIED === "true" });
+  sendPublicJson(response, 200, pricingCatalogCache.data.source === "live" ? (pricingCatalogCache.expiresAt - Date.now() <= NEW_YEAR_RECHECK_MS ? `public, max-age=0, s-maxage=${Math.max(1, Math.floor((pricingCatalogCache.expiresAt - Date.now()) / 1000))}` : pricingCatalogCacheControl()) : "no-store", { ...pricingCatalogCache.data, catalog: { ...pricingCatalogCache.data.catalog, blackFriday: isBlackFridaySaleActive() ? pricingCatalogCache.data.catalog.blackFriday || [] : [] }, membershipCheckoutEnabled: process.env.MINDBODY_CONTRACT_PRICES_VERIFIED === "true" });
   return true;
 }
       const { locationId } = getBookingConfig();
@@ -3081,6 +3083,7 @@ const clientPayload = compactObject({
       } catch (_) {}
 
       let liveContracts = [];
+      const newYearQuotes = new Map();
 
 try {
   const staffToken = await getMindbodyActionToken("Pricing contracts");
@@ -3106,6 +3109,20 @@ try {
       const promoContracts = firstListByKey(promoted, "Contracts").filter((item) => ["120", "104", "122"].includes(String(item.Id)));
       liveContracts = liveContracts.map((item) => promoContracts.find((promo) => String(promo.Id) === String(item.Id)) || item);
     } catch (error) { console.warn("[pricing/catalog] Promotion quote unavailable"); }
+  }
+  if (isNewYearOfferActive()) {
+    try {
+      const promoted = await bookingRequest("/sale/contracts", {
+        token: staffToken,
+        params: { "request.soldOnline": "true", "request.limit": "100", "request.offset": "0",
+          "request.locationId": String(Number(locationId) || 1), "request.promoCode": NEW_YEAR_PROMO_CODE }
+      });
+      for (const item of firstListByKey(promoted, "Contracts")) {
+        const quote = supportedMembershipQuote(item, { firstMonthPercentOff: NEW_YEAR_PERCENT_OFF });
+        if (quote) newYearQuotes.set(String(item.Id), quote);
+      }
+    } catch (error) { console.warn("[pricing/catalog] New Year quote unavailable"); }
+    if (!newYearQuotes.size) console.warn("[pricing/catalog] New Year offer hidden: Mindbody returned no verified discount");
   }
 
 
@@ -3141,6 +3158,12 @@ const isSoldOnlineValue = (item) => {
         // Studio retired all six-month memberships, including contracts still returned online.
         .filter((item) => !/\b6[\s-]*months?\b|\bsix[\s-]*months?\b/i.test(String(item.Name || "")))
         .map(normalizeMindbodyContract)
+        .map((item) => {
+          const quote = newYearQuotes.get(item.id);
+          // Same agreement and monthly price as the regular contract, or no offer.
+          if (!quote || quote.recurringPaymentAmountTotal !== item.recurringPaymentAmountTotal || quote.agreementTerms !== item.agreementTerms) return item;
+          return { ...item, ...quote, promotion: { name: "New Year, New You", code: NEW_YEAR_PROMO_CODE, percentOff: NEW_YEAR_PERCENT_OFF } };
+        })
         .map((item) => {
           const advertised = advertisedMembershipsById.get(item.id);
           if (!advertised?.price) return item;
@@ -3243,9 +3266,13 @@ const responseBody = {
 };
 
 pricingCatalogCache.data = responseBody;
-pricingCatalogCache.expiresAt = Date.now() + (liveServices ? msUntilStudioMidnight() : pricingCatalogCache.FALLBACK_TTL_MS);
+// Until Mindbody confirms the New Year discount, recheck every 10 minutes
+// instead of keeping the undiscounted catalog until midnight.
+const newYearPending = isNewYearOfferActive() && !newYearQuotes.size;
+const catalogTtlMs = newYearPending ? Math.min(NEW_YEAR_RECHECK_MS, msUntilStudioMidnight()) : msUntilStudioMidnight();
+pricingCatalogCache.expiresAt = Date.now() + (liveServices ? catalogTtlMs : pricingCatalogCache.FALLBACK_TTL_MS);
 
-sendPublicJson(response, 200, liveServices ? pricingCatalogCacheControl() : "no-store", { ...responseBody, catalog: { ...catalog, blackFriday: isBlackFridaySaleActive() ? catalog.blackFriday || [] : [] } });
+sendPublicJson(response, 200, liveServices ? (newYearPending ? `public, max-age=0, s-maxage=${Math.max(1, Math.floor(catalogTtlMs / 1000))}` : pricingCatalogCacheControl()) : "no-store", { ...responseBody, catalog: { ...catalog, blackFriday: isBlackFridaySaleActive() ? catalog.blackFriday || [] : [] } });
 return true;
     }
 
@@ -3768,7 +3795,9 @@ return true;
         return true;
       }
 
-      if (body.promoCode && (normalizePromoCode(body.promoCode) !== "SAVE30" || !["120", "104", "122"].includes(String(body.contractId)) || !isBlackFridaySaleActive())) {
+      const newYearEligible = isNewYearOfferActive() && !isBlackFridayOffer({ kind: "contract", id: body.contractId });
+      const newYearRequested = normalizePromoCode(body.promoCode) === NEW_YEAR_PROMO_CODE;
+      if (body.promoCode && !(newYearRequested && newYearEligible) && (normalizePromoCode(body.promoCode) !== "SAVE30" || !["120", "104", "122"].includes(String(body.contractId)) || !isBlackFridaySaleActive())) {
         sendJson(response, 400, { ok: false, message: "This promo code is not valid for this membership. No charge was made." });
         return true;
       }
@@ -3821,6 +3850,46 @@ return true;
         // An unavailable current quote must never fall through to a charge.
       }
 
+      // The New Year discount is only used when Mindbody returns the exact
+      // discounted schedule for this contract right now.
+      let newYearContract = null;
+      // New members only: no active, paused or upcoming membership. Past members qualify.
+      let isCurrentMember = false;
+      let memberCheckFailed = false;
+      if (newYearEligible && currentContracts.length === 1) {
+        const memberInfo = await fetchClientCompleteInfo(clientId, session).catch(() => null);
+        isCurrentMember = Boolean(memberInfo?.activeMemberships?.length || memberInfo?.upcomingMemberships?.length || memberInfo?.hasSuspendedMembership);
+        memberCheckFailed = !isCurrentMember && memberInfo?.contractsLoaded !== true;
+      }
+      const discountedQuoteSubmitted = Number(body.quote?.firstPaymentAmountTotal) < Number(body.quote?.recurringPaymentAmountTotal);
+      if (newYearEligible && isCurrentMember && (newYearRequested || discountedQuoteSubmitted)) {
+        sendJson(response, 409, { ok: false, code: "MEMBERSHIP_PROMO_NEW_MEMBERS_ONLY", message: "New Year, New You is for new members, and you already have a membership. No charge was made. Refresh the page to see your regular price, or contact the studio and we can help." });
+        return true;
+      }
+      if (newYearEligible && currentContracts.length === 1 && !isCurrentMember && !memberCheckFailed) {
+        try {
+          const data = await bookingRequest("/sale/contracts", {
+            token: staffToken,
+            params: {
+              "request.contractIds": String(body.contractId),
+              "request.promoCode": NEW_YEAR_PROMO_CODE,
+              "request.soldOnline": "true",
+              "request.limit": "100",
+              "request.offset": "0",
+              "request.locationId": String(Number(locationId) || 1)
+            }
+          });
+          newYearContract = firstListByKey(data, "Contracts").find((contract) =>
+            String(contract.Id ?? contract.ContractId ?? "") === String(body.contractId) &&
+            supportedMembershipQuote(contract, { firstMonthPercentOff: NEW_YEAR_PERCENT_OFF })) || null;
+        } catch (_) { /* handled below: a promised discount is never dropped silently */ }
+      }
+      if (newYearRequested && !newYearContract) {
+        sendJson(response, 409, { ok: false, code: "MEMBERSHIP_PROMO_UNAVAILABLE", message: "We couldn't confirm the New Year, New You discount just now. No charge was made. Please refresh and try again, or contact the studio." });
+        return true;
+      }
+      if (newYearContract) currentContracts = [newYearContract];
+
       if ((isBlackFridayOffer({ kind: "contract", id: body.contractId }) || currentContracts.some(isBlackFridayOffer)) && !isBlackFridaySaleActive()) {
         sendJson(response, 409, { ok: false, message: "Black Friday purchases are available November 23 through December 4." });
         return true;
@@ -3841,7 +3910,7 @@ return true;
       }
 
       if (appCheckout) {
-        if (!membershipQuoteMatches(currentContracts[0], body.quote)) {
+        if (!membershipQuoteMatches(currentContracts[0], body.quote, newYearContract ? { firstMonthPercentOff: NEW_YEAR_PERCENT_OFF } : undefined)) {
           sendJson(response, 409, { ok: false, code: "MEMBERSHIP_QUOTE_CHANGED", message: "The membership details changed or could not be verified. Please reload the membership and review its agreement and payment schedule. No charge was made." });
           return true;
         }
@@ -3893,8 +3962,11 @@ return true;
             ClientId: clientId,
             ContractId: Number(body.contractId),
             ...(["120", "104", "122"].includes(String(body.contractId)) ? { PromotionCode: "SAVE30" } : {}),
+            ...(newYearContract ? { PromotionCode: NEW_YEAR_PROMO_CODE } : {}),
             LocationId: Number(locationId) || 1,
-            StartDate: new Date().toISOString().split("T")[0],
+            // Studio date for the New Year offer: the UTC date is already
+            // February 1 on the evening of its last day.
+            StartDate: newYearContract ? studioToday() : new Date().toISOString().split("T")[0],
             FirstPaymentOccurs: "Instant",
             SendNotifications: true,
             ...(paymentAuthenticationCallbackUrl ? { PaymentAuthenticationCallbackUrl: paymentAuthenticationCallbackUrl } : {}),
@@ -7086,6 +7158,12 @@ const activeMemberships = dedupeByNameKeepLatest(rawMemberships).filter((members
     activeMemberships: activeMemberships.map(toMembershipSummary),
 
     upcomingMemberships: upcomingMemberships.map(toMembershipSummary),
+    contractsLoaded: contractData !== null,
+    // A paused membership is still a current one, though it can't book classes.
+    hasSuspendedMembership: /suspended/.test(getStatus(client)) || rawMemberships.some((membership) => {
+      const terminated = String(membership.TerminationDate || "").slice(0, 10);
+      return /suspended/.test(getStatus(membership)) && !hasExpiredDate(membership) && !(terminated > "1900-01-01" && terminated <= today);
+    }),
 
     hasUsablePricingOption: bookableServices.length > 0 || activeMemberships.length > 0 || upcomingMemberships.length > 0,
 
