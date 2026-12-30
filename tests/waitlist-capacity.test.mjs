@@ -4,9 +4,11 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { basename } from "node:path";
 import { Readable } from "node:stream";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { createBookingGuard, isActiveClassBooking, isCancelledVisit } from "../src/bookingGuard.js";
 // Synthetic identity, contracts and provider. Never contact Mindbody or charge.
+// Fixed clock: waitlists close before class, so the mock classes must be upcoming.
+mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-10T18:00:00Z") });
 for (const key of Object.keys(process.env)) {
   if (/^(BOOKING_|MINDBODY_|SESSION_SECRET$|PUBLIC_BASE_URL$|SITE_URL$|VITE_SITE_URL$)/.test(key)) delete process.env[key];
 }
@@ -90,4 +92,12 @@ test("waitlist enforces fresh capacity before any provider write", async t => {
       assert.equal(posts,expected===200 ? 1 : 0);
     });
   }
+  await t.test("closed 1 hour before class", async () => {
+    reset(); waitlistCount = 0; waitlistLimit = 5;
+    mock.timers.setTime(Date.parse("2026-11-28T15:00:00Z")); // 9 AM in Chicago, class at 10 AM
+    const result = await request({ classId: 77 }, "/api/mindbody/join-waitlist");
+    assert.equal(result.status, 409, JSON.stringify(result.body));
+    assert.equal(result.body.code, "WAITLIST_CLOSED");
+    assert.equal(posts, 0);
+  });
 });
