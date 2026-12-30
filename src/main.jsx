@@ -15,14 +15,14 @@ import { ClassTypes, PrenatalPostnatal } from "./MethodPages.jsx";
 import CaveMethod from "./CaveMethod.jsx";
 import { ADVANCED_CLASS_LABEL, ADVANCED_CLASS_LOCKED, isAdvancedClassName } from "./advancedClass.js";
 import { isTwoWeekUnlimitedIntro, selectNewClientIntro } from "./newClientOffer.js";
-import { waitlistAvailability } from "./waitlist.js";
+import { isEarlyClass, isWaitlistClosed, waitlistAvailability } from "./waitlist.js";
 import { createBookingGuard } from "./bookingGuard";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { Clock, UserRound, Bot, CalendarDays, ChevronLeft, ChevronRight, Gift, Instagram, Menu, MessageCircle, Minus, Plus, Search, Send, X } from "lucide-react";
 import { FALLBACK_CACHE } from "./studioCache";
-import { NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
+import { CLASS_SWITCH_POLICY, NO_SHOW_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "./studioPolicies";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "./phone";
 import { getGuestPassPeriod, guestBookingBlockReason } from "./guestPass";
 import { watchGuestPassRenewal } from "./guestPassRefresh";
@@ -271,6 +271,7 @@ const FAQ_ITEMS = [
     question: "What happens if I late cancel?",
     answer: [
       "Drop-in guests, package holders, and members will be charged a $20 late cancellation fee if the cancellation is made within 12 hours of your scheduled class.",
+      CLASS_SWITCH_POLICY,
       "Unlimited members receive 1 complimentary late-cancellation waiver each month. Unlimited members on a 12-month commitment receive 2 complimentary late-cancellation waivers each month.",
       "Once the monthly waivers have been used, each additional late cancellation will result in a $20 late cancellation fee."
     ]
@@ -1504,7 +1505,7 @@ function ComingUp() {
     <div className="coming-up-panel">
       <div className="coming-up-list">{visibleClasses?.map(item => {
         const waitlistFull = waitlistAvailability(item.waitlistSize, item.maxWaitlistSize).waitlistFull;
-        const status = item.canBook ? "" : item.canWaitlist ? (waitlistFull ? "Waitlist full" : "Waitlist") : "Full";
+        const status = item.canBook ? "" : item.canWaitlist && !isWaitlistClosed(item.startTime) ? (waitlistFull ? "Waitlist full" : "Waitlist") : "Full";
         return <a className="coming-up-row" key={item.id} href={`${ROUTES.schedule}?focusClass=${encodeURIComponent(item.id)}`} aria-label={`${item.name}, ${item.date}, ${item.time}${status ? `, ${status}` : ""}. View schedule`}>
           <span className="coming-up-avatar" aria-hidden="true"><UserRound /></span>
           <span className="coming-up-details">
@@ -1707,6 +1708,7 @@ function PoliciesPage() {
         <div className="policy-copy">
           <h2>Cancellation Policy</h2>
           <p>Reservations canceled less than twelve hours before class are treated as late cancellations. Package holders forfeit the reserved class credit.</p>
+          <p>{CLASS_SWITCH_POLICY}</p>
         </div>
         <div className="policy-copy" id="no-show-policy">
           <h2>No-Show Policy</h2>
@@ -5551,6 +5553,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     }
   });
   const [dataLoading, setDataLoading] = useState(false);
+  const [closedWaitlists, setClosedWaitlists] = useState(() => new Set());
   const [bookingState, setBookingState] = useState({ classId: null, operation: "", type: "", message: "" });
   const bookingGuard = React.useRef(createBookingGuard());
   const [reservationPending, setReservationPending] = useState(false);
@@ -5897,11 +5900,13 @@ if (
 
     try {
       await apiRequest("/api/mindbody/join-waitlist", { method: "POST", body: { classId } });
-      setBookingState({ classId, operation: "waitlist", type: "success", message: "You\u2019re on the waitlist! We\u2019ll notify you if a spot opens." });
+      setBookingState({ classId, operation: "waitlist", type: "success", message: `You\u2019re on the waitlist! If a spot opens, we\u2019ll add you to class and notify you. This waitlist closes ${isEarlyClass(classItem.startDateTime) ? "at 11 PM the night before" : "1 hour before"} class.` });
       refreshAll();
     } catch (error) {
       if (error.loginUrl) { window.location.href = error.loginUrl; return; }
       if (showAdvancedNotice(error, classItem)) return;
+      // The server's clock decides, even if this device's clock is behind.
+      if (error.data?.code === "WAITLIST_CLOSED") setClosedWaitlists((current) => new Set(current).add(Number(classId)));
       setBookingState({ classId, operation: "waitlist", type: "error", message: error.data?.message || error.message || "Could not join waitlist." });
     }
   };
@@ -6220,6 +6225,8 @@ const shouldWaitlist =
 
 const isWaitlistFull = !isDataLoading && shouldWaitlist &&
   (classItem.waitlistFull || liveStatus === "Waitlist Full");
+const isWaitlistOver = !isDataLoading && shouldWaitlist &&
+  (isWaitlistClosed(classItem.startDateTime) || closedWaitlists.has(classIdNum));
 
 let spotsClass = "spots-badge spots-open";
 let spotsText = "Available";
@@ -6229,7 +6236,7 @@ if (isDataLoading) {
   spotsText = "—";
 } else if (isWaitlisted || isThisWaitlistSuccess) {
   spotsClass = "spots-badge spots-low";
-  spotsText = "Waitlisted";
+  spotsText = isWaitlistClosed(classItem.startDateTime) ? "Waitlist Closed" : "Waitlisted";
 } else if (isGuestBooked) {
   spotsClass = "spots-badge spots-booked";
   spotsText = isBooked ? "You + Guest Booked" : "Guest Booked";
@@ -6242,6 +6249,9 @@ if (isDataLoading) {
 } else if (liveStatus === "Canceled") {
   spotsClass = "spots-badge spots-full";
   spotsText = "Canceled";
+} else if (isWaitlistOver) {
+  spotsClass = "spots-badge spots-full";
+  spotsText = "Waitlist Closed";
 } else if (isWaitlistFull) {
   spotsClass = "spots-badge spots-full";
   spotsText = "Waitlist Full";
@@ -6296,6 +6306,12 @@ if (isDataLoading) {
   actionButton = (
     <button className="book-class book-waitlist" type="button" disabled>
       Waitlisted
+    </button>
+  );
+} else if (isWaitlistOver) {
+  actionButton = (
+    <button className="book-class book-full" type="button" disabled>
+      Waitlist Closed
     </button>
   );
 } else if (isWaitlistFull) {

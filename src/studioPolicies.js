@@ -26,3 +26,7 @@ export const NO_SHOW_POLICY_PARAGRAPHS = [
   ...NO_SHOW_POLICY.tiers.map(({ label, description }) => `${label}: ${description}`),
   NO_SHOW_POLICY.conclusion
 ];
+
+// Owner wording (Dec 2026), shown on /policies, in the FAQ and by the assistant.
+export const CLASS_SWITCH_POLICY =
+  "Switching to a different class within 12 hours of your original class’s start time counts as a late cancellation, even if both classes are on the same day. The $20 late cancellation fee applies unless you have a membership waiver available.";
