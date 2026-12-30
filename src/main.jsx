@@ -916,8 +916,8 @@ function App() {
   }, [page]);
 
   useEffect(() => {
-    if (page === "memberships" && !isSessionLoading) trackViewedMemberships(clientSession?.user?.email);
-  }, [page, isSessionLoading, clientSession?.user?.email]);
+    if (page === "memberships" && !isSessionLoading) trackViewedMemberships(clientSession);
+  }, [page, isSessionLoading, clientSession]);
 
   useEffect(() => {
     const updateHeader = () => setIsScrolled(window.scrollY > 16);
@@ -1725,7 +1725,7 @@ function PoliciesPage() {
           <p>Mobile information and text-message consent are not shared with third parties or affiliates for marketing or promotional purposes. Text-message originator opt-in data and consent are excluded from all other data sharing.</p>
           <p>Cave does not sell personal information. Information is shared only with service providers needed for studio operations, payment processing, scheduling, customer support, and communications, with the advertising and analytics providers described below, or when required by law.</p>
           <p><strong>Advertising and analytics.</strong> The website uses cookies and tags from Meta (the Meta Pixel and Conversions API) and Google (Google Analytics and Google Ads) to understand how visitors use the site, measure whether ads lead to sign-ups and purchases, and show Cave ads to people who may be interested. These tools may receive the pages you visit, your browser and device information, your IP address, and, when you make a purchase, the purchase amount and a hashed (scrambled) version of your email address and studio customer ID. Text-message consent and phone numbers collected for texts are never shared with these tools. The site also uses Vercel Web Analytics, which sets no cookies and counts page visits, the referring site, and general device, browser, and country information without identifying you. You can limit ad tracking in your browser's cookie settings, in Meta's Ad Preferences, and in Google's My Ad Center.</p>
-          <p><strong>Email and text updates.</strong> Cave uses Klaviyo to send its emails and texts. If you are signed in, or arrived from a Cave email, Klaviyo may record that you viewed the memberships page or started a membership purchase, so Cave can send you relevant updates you have agreed to receive. Every marketing email has an unsubscribe link, and you can reply STOP to any text.</p>
+          <p><strong>Email and text updates.</strong> Cave uses Klaviyo to send its emails and texts. If you are signed in, or Klaviyo recognizes your browser from a Cave email or signup form, it may record that you visited the site, viewed the memberships page or started a membership purchase, so Cave can send you relevant updates you have agreed to receive. Every marketing email has an unsubscribe link, and you can reply STOP to any text.</p>
         </div>
         <div className="policy-copy" id="account-deletion">
           <h2>Cave app account deletion</h2>
@@ -3097,7 +3097,7 @@ const effectiveLastFour = !savedCards.length || selectedCard === "__manual__"
 
   const openModal = () => {
     trackInitiateCheckout([{ name: item.name, price: item.price, quantity: 1 }]);
-    trackStartedMembershipCheckout(item, clientSession?.user?.email);
+    trackStartedMembershipCheckout(item, clientSession);
     setBuyState({ type: "idle", message: "" });
     setSelectedCard(savedCards.length ? savedCards[0].lastFour : "__manual__");
     setManualLastFour("");
@@ -3280,7 +3280,7 @@ const payload = isContract
           ) : isContract && item.purchaseAvailable === false ? (
             <a className="pill-button black" href="tel:+17146036995">Call to Purchase</a>
           ) : !clientSession?.signedIn && onSignedOutBuy ? (
-            <button className="pill-button black" type="button" onClick={() => { trackInitiateCheckout([{ name: item.name, price: item.price, quantity: 1 }]); trackStartedMembershipCheckout(item); onSignedOutBuy(item); }}>
+            <button className="pill-button black" type="button" onClick={() => { trackInitiateCheckout([{ name: item.name, price: item.price, quantity: 1 }]); onSignedOutBuy(item); }}>
               {isContract ? "Buy Membership" : "Buy Now"}
             </button>
           ) : !clientSession?.signedIn ? (
@@ -3332,7 +3332,7 @@ const payload = isContract
               ) : clientSession?.signedIn ? (
                 <button className="pill-button black" type="button" onClick={() => { setShowDetails(false); openModal(); }}>Buy Membership</button>
               ) : onSignedOutBuy ? (
-                <button className="pill-button black" type="button" onClick={() => { setShowDetails(false); trackStartedMembershipCheckout(item); onSignedOutBuy(item); }}>Buy Membership</button>
+                <button className="pill-button black" type="button" onClick={() => { setShowDetails(false); onSignedOutBuy(item); }}>Buy Membership</button>
               ) : (
                 <>
                   <a className="pill-button black" href={`/api/auth/start?returnTo=${encodeURIComponent(category.href || "/memberships")}`}>Sign In to Purchase</a>
