@@ -1503,7 +1503,7 @@ function ComingUp() {
     <div className="coming-up-panel">
       <div className="coming-up-list">{visibleClasses?.map(item => {
         const waitlistFull = waitlistAvailability(item.waitlistSize, item.maxWaitlistSize).waitlistFull;
-        const status = item.canBook ? "" : item.canWaitlist ? (waitlistFull ? "Waitlist full" : "Waitlist") : "Full";
+        const status = item.canBook ? "" : item.canWaitlist && !isWaitlistClosed(item.startTime) ? (waitlistFull ? "Waitlist full" : "Waitlist") : "Full";
         return <a className="coming-up-row" key={item.id} href={`${ROUTES.schedule}?focusClass=${encodeURIComponent(item.id)}`} aria-label={`${item.name}, ${item.date}, ${item.time}${status ? `, ${status}` : ""}. View schedule`}>
           <span className="coming-up-avatar" aria-hidden="true"><UserRound /></span>
           <span className="coming-up-details">
@@ -5827,6 +5827,8 @@ if (
     }
   };
 
+  const [closedWaitlists, setClosedWaitlists] = useState(() => new Set());
+
   const joinWaitlist = async (classItem) => {
     const classId = classItem.id;
 
@@ -5844,6 +5846,8 @@ if (
     } catch (error) {
       if (error.loginUrl) { window.location.href = error.loginUrl; return; }
       if (showAdvancedNotice(error, classItem)) return;
+      // The server's clock decides, even if this device's clock is behind.
+      if (error.data?.code === "WAITLIST_CLOSED") setClosedWaitlists((current) => new Set(current).add(Number(classId)));
       setBookingState({ classId, operation: "waitlist", type: "error", message: error.data?.message || error.message || "Could not join waitlist." });
     }
   };
@@ -6162,7 +6166,8 @@ const shouldWaitlist =
 
 const isWaitlistFull = !isDataLoading && shouldWaitlist &&
   (classItem.waitlistFull || liveStatus === "Waitlist Full");
-const isWaitlistOver = !isDataLoading && shouldWaitlist && isWaitlistClosed(classItem.startDateTime);
+const isWaitlistOver = !isDataLoading && shouldWaitlist &&
+  (isWaitlistClosed(classItem.startDateTime) || closedWaitlists.has(classIdNum));
 
 let spotsClass = "spots-badge spots-open";
 let spotsText = "Available";
@@ -6172,7 +6177,7 @@ if (isDataLoading) {
   spotsText = "—";
 } else if (isWaitlisted || isThisWaitlistSuccess) {
   spotsClass = "spots-badge spots-low";
-  spotsText = "Waitlisted";
+  spotsText = isWaitlistClosed(classItem.startDateTime) ? "Waitlist Closed" : "Waitlisted";
 } else if (isGuestBooked) {
   spotsClass = "spots-badge spots-booked";
   spotsText = isBooked ? "You + Guest Booked" : "Guest Booked";

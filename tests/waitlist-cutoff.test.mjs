@@ -64,12 +64,23 @@ test("11 PM job makes one call when nobody is waitlisted", async () => {
   assert.equal(calls.length, 1);
 });
 
-test("the UTC run outside 11 PM studio time calls nothing, winter and summer", async () => {
-  for (const [time, runs] of [["2027-01-05T04:10:00Z", false], ["2027-01-05T05:10:00Z", true], ["2027-07-06T04:10:00Z", true], ["2027-07-06T05:10:00Z", false]]) {
+test("UTC runs outside 11 PM and midnight studio time call nothing, winter and summer", async () => {
+  for (const [time, runs] of [["2027-01-05T04:10:00Z", false], ["2027-01-05T05:10:00Z", true], ["2027-01-05T06:10:00Z", true], ["2027-07-06T04:10:00Z", true], ["2027-07-06T05:10:00Z", true], ["2027-07-06T06:10:00Z", false]]) {
     const { deps, calls } = studio({ classes: [], entries: [] });
     await clearEarlyWaitlists(deps, new Date(time));
     assert.equal(calls.length > 0, runs, time);
   }
+});
+
+test("the midnight sweep clears the same morning, not the next day", async () => {
+  const { deps } = studio({ classes, entries });
+  assert.deepEqual(await clearEarlyWaitlists(deps, new Date("2027-01-05T06:30:00Z")), { date: day, classIds: [1, 2], removed: 3, remaining: 0 });
+});
+
+test("an unreadable or contradictory answer is a failed run, not a quiet night", async () => {
+  await assert.rejects(clearEarlyWaitlists(studio({ classes: undefined, entries }).deps, elevenPm), { status: 502 });
+  await assert.rejects(clearEarlyWaitlists(studio({ classes, entries: undefined }).deps, elevenPm), { status: 502 });
+  assert.ok((await clearEarlyWaitlists(studio({ classes, entries: [] }).deps, elevenPm)).problem);
 });
 
 test("reports entries Mindbody did not remove", async () => {

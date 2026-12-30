@@ -47,6 +47,10 @@
     {
       "path": "/api/cron/waitlist-cutoff",
       "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/waitlist-cutoff",
+      "schedule": "0 6 * * *"
     }
   ],
   "functions": {

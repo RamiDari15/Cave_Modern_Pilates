@@ -51,5 +51,5 @@ export function isWaitlistClosed(startDateTime, now = new Date()) {
 export function waitlistClosedMessage(startDateTime) {
   return isEarlyClass(startDateTime)
     ? "The waitlist for this class closed at 11 PM the night before. If a spot opens, you can still book it on the schedule."
-    : "The waitlist closes 1 hour before class. Please choose another class or contact the studio.";
+    : "The waitlist for this class closed 1 hour before class. If a spot opens, you can still book it on the schedule.";
 }
