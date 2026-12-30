@@ -326,3 +326,30 @@
 .page-meet-your-reformer .reformer-hero p,
 .page-meet-your-reformer .reformer-outro p { color: rgba(255, 255, 255, 0.78); }
 .page-meet-your-reformer .reformer-outro .pill-button:not(.black) { color: #fff; border-color: rgba(255, 255, 255, 0.5); }
+
+/* Know your springs: drawn version of the studio's spring graphic */
+.reformer-springs { margin-bottom: 88px; padding: 56px 56px 0; border-radius: 24px; overflow: hidden; background: linear-gradient(135deg, #e6e6e3, #c9c9c6); color: #161616; }
+.reformer-springs h2 { margin: 0; font-size: clamp(30px, 4.4vw, 52px); line-height: 1.1; }
+.reformer-springs > p { margin: 14px 0 0; line-height: 1.5; }
+.reformer-springs ul { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; gap: 12px; margin: 44px 0 0; padding: 0; list-style: none; }
+.reformer-springs li { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.reformer-springs li strong { font-size: 22px; line-height: 1.2; }
+.reformer-springs li span { margin: 6px 0 16px; font-size: 18px; white-space: nowrap; }
+.reformer-spring { width: 60px; }
+.reformer-spring svg { display: block; width: 100%; height: auto; }
+.reformer-spring .spring-edge { fill: none; stroke: rgba(0, 0, 0, 0.28); stroke-width: 9; }
+.reformer-spring .spring-ring { fill: none; stroke: var(--spring); stroke-width: 7; }
+.reformer-spring .spring-hook { fill: #77797b; }
+.reformer-spring .spring-collar { fill: var(--spring); stroke: rgba(0, 0, 0, 0.28); }
+.reformer-spring i { display: block; width: 56%; height: 150px; margin: 0 auto; background: linear-gradient(90deg, rgba(0, 0, 0, 0.5), rgba(255, 255, 255, 0.45) 45%, rgba(0, 0, 0, 0.5)), repeating-linear-gradient(176deg, #d5d6d7 0 4px, #6c6e70 4px 6px); }
+.reformer-springs li:nth-child(even) .reformer-spring i { height: 230px; }
+@media (max-width: 700px) {
+  .reformer-springs { margin-bottom: 60px; padding: 34px 14px 0; }
+  .reformer-springs h2, .reformer-springs > p { padding: 0 8px; }
+  .reformer-springs ul { gap: 2px; margin-top: 32px; }
+  .reformer-springs li strong { font-size: 16px; }
+  .reformer-springs li span { margin-bottom: 12px; font-size: 14px; }
+  .reformer-spring { width: 42px; }
+  .reformer-spring i { height: 110px; }
+  .reformer-springs li:nth-child(even) .reformer-spring i { height: 170px; }
+}

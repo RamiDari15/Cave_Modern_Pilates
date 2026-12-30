@@ -2,6 +2,13 @@
 
 Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end of each task. GitHub and verified deployment metadata take precedence over stale chat history.
 
+## Know your springs on Our Reformer — 2026-12-30 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-uv99vl, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go.
+- Change: new section on /meet-your-reformer after the reformer parts (src/CaveMethod.jsx, src/methodPages.css). Springs are drawn in code with real text because the supplied graphic was only a cropped text-message screenshot.
+- Weights from Hala's graphic: Silver 4 lbs, White 6 lbs, Grey 8 lbs, Black 22 lbs, Blue 88 lbs. Blue 88 is awaiting Hala's confirmation. No other spring weights appear on the site.
+- Checks: npm test 350/350, npm run build passes, section viewed at 390px and 1280px, no page errors at 320, 390, 820 and 1280px. The existing footer runs 4px wide at 320px; not changed here.
+- App: match this section only if the app has a reformer guide.
+
 ## Keep the Cave Countdown page with saved final standings — 2026-12-24 (PR #54, merged on Rami's "merge")
 
 Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).
