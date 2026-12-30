@@ -12,7 +12,7 @@ import { findSameDayConflict, isActiveClassBooking, isCancelledVisit, isStretchC
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { CLASS_SWITCH_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "../src/studioPolicies.js";
+import { CLASS_SWITCH_POLICY, LATE_ARRIVAL_POLICY, LATE_CANCEL_POLICY, NO_SHOW_POLICY_PARAGRAPHS } from "../src/studioPolicies.js";
 import { MOBILE_PHONE_ERROR, normalizeMobilePhone } from "../src/phone.js";
 import { getGuestPassPeriod, isGuestPassRestrictedClass } from "../src/guestPass.js";
 import { sameAmount, splitAccountCredit } from "../src/accountCredit.js";
@@ -4261,7 +4261,7 @@ function buildAssistantReply(message, context = {}) {
 
   if (matchesAny(text, ["cancel", "late", "no show", "no-show", "refund", "renew", "notice", "policy", "policies"])) {
     return {
-      reply: `Classes need to be canceled at least 12 hours before start time. Package holders lose the reserved credit for late cancels, and unlimited members may be charged the applicable late-cancel fee.\n\n${CLASS_SWITCH_POLICY}\n\n${NO_SHOW_POLICY_PARAGRAPHS.join("\n\n")}\n\nMembership or package non-renewal needs 14 days written notice before the next billing date. All sales are final unless Cave approves an exception.`,
+      reply: `Classes need to be canceled at least 12 hours before start time. ${LATE_CANCEL_POLICY}\n\n${CLASS_SWITCH_POLICY}\n\n${LATE_ARRIVAL_POLICY[0]}\n\n${NO_SHOW_POLICY_PARAGRAPHS.join("\n\n")}\n\nMembership or package non-renewal needs 14 days written notice before the next billing date. All sales are final unless Cave approves an exception.`,
       actions: [
         { label: "FAQ", href: "/faq" },
         { label: "Policies", href: "/policies" },
