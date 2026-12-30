@@ -5783,10 +5783,9 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     if (!classItem) return;
     // Wait for live classes; a waitlist request also needs the client's own.
     if (liveLoading || (wantsWaitlist && !clientDataLoaded)) return;
-    autoBookTriggered.current = true;
+    finishScheduleRequest(requestedClassId);
     if (wantsWaitlist) returnToWaitlist(classItem);
     else bookClass(classItem);
-    window.history.replaceState(null, "", window.location.pathname);
     // Show the class they came back for, where the result appears.
     setActiveDayIndex(requestedDayIndex);
     returnedClassId.current = requestedClassId;
@@ -5872,6 +5871,14 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     return true;
   };
 
+// A class is booked or joined once: a click made while the page is still loading
+// replaces the request the client brought back from sign-in.
+const finishScheduleRequest = (classId) => {
+  if (autoBookTriggered.current || String(classId) !== requestedClassId) return;
+  autoBookTriggered.current = true;
+  window.history.replaceState(null, "", window.location.pathname);
+};
+
 const bookClass = async (classItem) => {
   const classId = Number(classItem.classId || classItem.id);
 
@@ -5884,6 +5891,7 @@ const bookClass = async (classItem) => {
       window.location.href = scheduleSignInHref(classId);
       return;
     }
+    finishScheduleRequest(classId);
 
 if (
   eligibility &&
@@ -5982,6 +5990,7 @@ if (
       window.location.href = scheduleSignInHref(classId, { waitlist: true });
       return;
     }
+    finishScheduleRequest(classId);
 
     setBookingState({ classId, operation: "waitlist", type: "loading", message: "Joining waitlist\u2026" });
 

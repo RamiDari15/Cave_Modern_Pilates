@@ -8,6 +8,7 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 - Fix: the return address carries join=waitlist (src/scheduleSignIn.js). The page waits for live classes and the client's own schedule, then joins the waitlist, or says they are already on it, already booked, or a spot is open. It opens the class's day and scrolls to it, also after a normal sign-in to book.
 - Server: join-waitlist returns 409 CLASS_OPEN when the class has an open spot, because the page's class list can be a few minutes old. No extra Mindbody calls. Three older tests waitlisted an empty mock class; those mocks are now full.
 - FAQ: the 11 PM cutoff now covers all classes that start before 8:00 AM, matching src/waitlist.js.
+- After an independent test: a click on Waitlist or Book while the page is still loading replaces the returned request, so it is sent once; the server answers 409 ALREADY_BOOKED instead of waitlisting someone already in the class (no extra Mindbody call; Cave Stretch has no same-day lookup, so it isn't covered).
 - Checks: see the PR. Not tested: a real sign-in or waitlist in Mindbody.
 - App: keep the waitlist choice through sign-in, handle CLASS_OPEN, and match the FAQ sentence.
 

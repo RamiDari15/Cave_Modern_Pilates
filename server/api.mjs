@@ -4134,6 +4134,11 @@ if (!isStretchClassName(liveClassName(liveClass))) {
   // Mindbody auto-adds from the waitlist, so a waitlist spot on a day the client
   // already has a class would turn into a second class that day.
   const dayVisits = await fetchClientVisitsForDate(clientId, waitlistDate, staffToken);
+  if (dayVisits.some((visit) => isActiveClassBooking(visit, classId))) {
+    const booked = httpError(409, "You’re already booked for this class.");
+    booked.bookingCode = "ALREADY_BOOKED";
+    throw booked;
+  }
   await assertNoSameDayConflict(dayVisits, liveClass, classId, waitlistDate, staffToken);
 }
 if (!isClassFree(liveClass)) {
