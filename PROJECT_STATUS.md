@@ -50,7 +50,6 @@ Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longe
 - Checks: npm test 396/396 on main 7632b47 plus this change (new tests/late-cancel.test.mjs), npm run build passes. Nothing was run against live Mindbody.
 - App impact: yes, prompt in the PR.
 
-## Waitlists close 1 hour before class, 11 PM the night before for 6 and 7 AM — 2026-12-30 (PR open, not merged)
 ## Waitlists close 1 hour before class, 11 PM the night before for 6 and 7 AM — 2026-12-30 (PR #62, merged on Rami's go as 1c7930c; per the waitlist thread: production deployment 8958830056 on cave-modern-pilates-stet, live pages and class list checked, CRON_SECRET confirmed set)
 - Owner: Claude, branch claude/project-thread-8jlc49, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go; merging also switches on the nightly job.
 - Why code is needed: Mindbody moves people off the waitlist itself, and its Waitlist Lock Window is one number for all classes (Mindbody's Booking & Sign-in Policies article). It was read as 60 minutes in Mindbody on 2026-12-30 (view only, nothing changed).
