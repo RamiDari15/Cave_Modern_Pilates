@@ -5493,6 +5493,7 @@ function ScheduleList({ schedule, bookingUrl, clientSession, spotsLoading }) {
     }
   });
   const [dataLoading, setDataLoading] = useState(false);
+  const [closedWaitlists, setClosedWaitlists] = useState(() => new Set());
   const [bookingState, setBookingState] = useState({ classId: null, operation: "", type: "", message: "" });
   const bookingGuard = React.useRef(createBookingGuard());
   const [reservationPending, setReservationPending] = useState(false);
@@ -5826,8 +5827,6 @@ if (
       setReservationPending(false);
     }
   };
-
-  const [closedWaitlists, setClosedWaitlists] = useState(() => new Set());
 
   const joinWaitlist = async (classItem) => {
     const classId = classItem.id;

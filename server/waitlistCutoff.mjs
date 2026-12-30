@@ -43,16 +43,21 @@ export async function clearEarlyWaitlists(deps, now = new Date()) {
   });
   // An unreadable answer must not look like a quiet night.
   if (!Array.isArray(data?.Classes)) throw deps.httpError(502, "Mindbody did not return a class list.");
-  const classIds = deps.firstListByKey(data, "Classes")
+  const early = deps.firstListByKey(data, "Classes")
     .filter((item) => !item.IsCanceled && Number(item.Id) > 0)
     .filter((item) => String(item.StartDateTime).startsWith(date) && isEarlyClass(item.StartDateTime))
     // A missing count is checked rather than assumed empty.
-    .filter((item) => item.TotalBookedWaitlist == null || Number(item.TotalBookedWaitlist) > 0)
-    .map((item) => Number(item.Id));
+    .filter((item) => item.TotalBookedWaitlist == null || Number(item.TotalBookedWaitlist) > 0);
+  const classIds = early.map((item) => Number(item.Id));
   if (!classIds.length) return { date, classIds, removed: 0, remaining: 0 };
 
-  const entryIds = await waitlistEntryIds(classIds, token, deps);
-  if (!entryIds.length) return { date, classIds, removed: 0, remaining: 0, problem: "Classes show a waitlist but Mindbody listed nobody on it." };
+  const entries = await waitlistEntries(classIds, token, deps);
+  const entryIds = entries.map((entry) => entry.id);
+  // Whoever is listed is still removed, but a shorter list than the class count
+  // means someone may be left, so the run is reported as failed.
+  const short = early.some((item) => entries.filter((entry) => entry.classId === Number(item.Id)).length < Number(item.TotalBookedWaitlist || 0));
+  const problem = short ? { problem: "Mindbody listed fewer people than its waitlist count." } : {};
+  if (!entryIds.length) return { date, classIds, removed: 0, remaining: 0, ...problem };
 
   await deps.bookingRequest("/class/removefromwaitlist", {
     method: "POST",
@@ -60,12 +65,12 @@ export async function clearEarlyWaitlists(deps, now = new Date()) {
     params: { "request.waitlistEntryIds": entryIds }
   });
   // Read back, so a removal Mindbody ignored shows up as a failed run.
-  const left = await waitlistEntryIds(classIds, token, deps);
+  const left = (await waitlistEntries(classIds, token, deps)).map((entry) => entry.id);
   const removed = entryIds.filter((id) => !left.includes(id)).length;
-  return { date, classIds, removed, remaining: left.length };
+  return { date, classIds, removed, remaining: left.length, ...problem };
 }
 
-async function waitlistEntryIds(classIds, token, deps) {
+async function waitlistEntries(classIds, token, deps) {
   const data = await deps.bookingRequest("/class/waitlistentries", {
     token,
     params: { "request.classIds": classIds, "request.limit": PAGE }
@@ -76,7 +81,6 @@ async function waitlistEntryIds(classIds, token, deps) {
   const wanted = new Set(classIds);
   // Never trust the filter alone: an entry for any other class must not be removed.
   return [...deps.firstListByKey(data, "WaitlistEntries"), ...deps.firstListByKey(data, "WaitListEntries")]
-    .filter((entry) => wanted.has(Number(entry.ClassId || entry.Class?.Id)))
-    .map((entry) => Number(entry.Id))
-    .filter((id, index, ids) => id > 0 && ids.indexOf(id) === index);
+    .map((entry) => ({ id: Number(entry.Id), classId: Number(entry.ClassId || entry.Class?.Id) }))
+    .filter((entry) => entry.id > 0 && wanted.has(entry.classId));
 }

@@ -81,6 +81,12 @@ test("an unreadable or contradictory answer is a failed run, not a quiet night",
   await assert.rejects(clearEarlyWaitlists(studio({ classes: undefined, entries }).deps, elevenPm), { status: 502 });
   await assert.rejects(clearEarlyWaitlists(studio({ classes, entries: undefined }).deps, elevenPm), { status: 502 });
   assert.ok((await clearEarlyWaitlists(studio({ classes, entries: [] }).deps, elevenPm)).problem);
+  // Class 1 says 2 are waiting but only one is listed: remove them, report it.
+  const partial = await clearEarlyWaitlists(studio({ classes, entries: entries.slice(1) }).deps, elevenPm);
+  assert.equal(partial.removed, 2);
+  assert.ok(partial.problem);
+  const unknown = [{ ...classes[0], TotalBookedWaitlist: null }];
+  assert.equal((await clearEarlyWaitlists(studio({ classes: unknown, entries: [] }).deps, elevenPm)).problem, undefined);
 });
 
 test("reports entries Mindbody did not remove", async () => {
