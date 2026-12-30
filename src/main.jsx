@@ -14,7 +14,7 @@ import { ClassTypes, PrenatalPostnatal } from "./MethodPages.jsx";
 import CaveMethod from "./CaveMethod.jsx";
 import { ADVANCED_CLASS_LABEL, ADVANCED_CLASS_LOCKED, isAdvancedClassName } from "./advancedClass.js";
 import { isTwoWeekUnlimitedIntro, selectNewClientIntro } from "./newClientOffer.js";
-import { waitlistAvailability } from "./waitlist.js";
+import { isEarlyClass, isWaitlistClosed, waitlistAvailability } from "./waitlist.js";
 import { createBookingGuard } from "./bookingGuard";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -5839,7 +5839,7 @@ if (
 
     try {
       await apiRequest("/api/mindbody/join-waitlist", { method: "POST", body: { classId } });
-      setBookingState({ classId, operation: "waitlist", type: "success", message: "You\u2019re on the waitlist! We\u2019ll notify you if a spot opens." });
+      setBookingState({ classId, operation: "waitlist", type: "success", message: `You\u2019re on the waitlist! If a spot opens, we\u2019ll add you to class and notify you. This waitlist closes ${isEarlyClass(classItem.startDateTime) ? "at 11 PM the night before" : "1 hour before"} class.` });
       refreshAll();
     } catch (error) {
       if (error.loginUrl) { window.location.href = error.loginUrl; return; }
@@ -6162,6 +6162,7 @@ const shouldWaitlist =
 
 const isWaitlistFull = !isDataLoading && shouldWaitlist &&
   (classItem.waitlistFull || liveStatus === "Waitlist Full");
+const isWaitlistOver = !isDataLoading && shouldWaitlist && isWaitlistClosed(classItem.startDateTime);
 
 let spotsClass = "spots-badge spots-open";
 let spotsText = "Available";
@@ -6184,6 +6185,9 @@ if (isDataLoading) {
 } else if (liveStatus === "Canceled") {
   spotsClass = "spots-badge spots-full";
   spotsText = "Canceled";
+} else if (isWaitlistOver) {
+  spotsClass = "spots-badge spots-full";
+  spotsText = "Waitlist Closed";
 } else if (isWaitlistFull) {
   spotsClass = "spots-badge spots-full";
   spotsText = "Waitlist Full";
@@ -6238,6 +6242,12 @@ if (isDataLoading) {
   actionButton = (
     <button className="book-class book-waitlist" type="button" disabled>
       Waitlisted
+    </button>
+  );
+} else if (isWaitlistOver) {
+  actionButton = (
+    <button className="book-class book-full" type="button" disabled>
+      Waitlist Closed
     </button>
   );
 } else if (isWaitlistFull) {

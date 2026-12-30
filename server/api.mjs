@@ -1,7 +1,8 @@
 import { recordMindbodyCall } from "./mindbodyUsage.mjs";
 import { isCaveIntro, introPrice, quoteIntroCart } from "./introPricing.mjs";
 import { isScheduleReleased } from "../src/scheduleRelease.js";
-import { waitlistAvailability } from "../src/waitlist.js";
+import { isWaitlistClosed, waitlistAvailability, waitlistClosedMessage, waitlistCutoff } from "../src/waitlist.js";
+import { handleWaitlistCutoffRequest } from "./waitlistCutoff.mjs";
 import { studioProfileAccess } from "./studioProfileAccess.mjs";
 import { deletionServices, deletionIdentity, requestReceipt, submitDeletionRequest, sessionPredatesErasure } from "./deletionRequests.mjs";
 import { deletionHandoff } from "./accountDeletion.mjs";
@@ -430,6 +431,10 @@ export async function handleApiRequest(request, response) {
 
     if (path === "/api/cron/advanced-label") {
       return await handleAdvancedLabelRequest(request, response, frontDeskDependencies());
+    }
+
+    if (path === "/api/cron/waitlist-cutoff") {
+      return await handleWaitlistCutoffRequest(request, response, frontDeskDependencies());
     }
 
     if (path === "/api/auth/status") {
@@ -3954,6 +3959,11 @@ if (!liveClass) throw httpError(404, "This class could not be found. Please refr
 const loadClientInfo = onceClientInfo(clientId, session);
 await assertScheduleRelease(liveClass, clientId, session, loadClientInfo);
 if (liveClass.IsCanceled) throw httpError(409, "This class has been canceled.");
+if (isWaitlistClosed(liveClass.StartDateTime)) {
+  const closed = httpError(409, waitlistClosedMessage(liveClass.StartDateTime));
+  closed.bookingCode = "WAITLIST_CLOSED";
+  throw closed;
+}
 // Mindbody moves people from the waitlist into class, so the same rule applies.
 await assertAdvancedClassReady(liveClass, clientId);
 if (!isStretchClassName(liveClassName(liveClass))) {
@@ -6466,6 +6476,7 @@ const shouldWaitlist =
     !isAvailable
   );
 
+const waitlistClosed = isWaitlistClosed(item.StartDateTime);
 let status = "Available";
 let canBook = true;
 let canWaitlist = false;
@@ -6475,9 +6486,9 @@ if (isCanceled) {
   canBook = false;
   canWaitlist = false;
 } else if (shouldWaitlist) {
-  status = waitlistFull ? "Waitlist Full" : "Waitlist";
+  status = waitlistClosed ? "Full" : waitlistFull ? "Waitlist Full" : "Waitlist";
   canBook = false;
-  canWaitlist = !waitlistFull;
+  canWaitlist = !waitlistFull && !waitlistClosed;
 }
 
   const classDesc = item.ClassDescription || {};
@@ -6507,6 +6518,8 @@ if (isCanceled) {
     waitlistSize: waitlistCount,
     maxWaitlistSize: maxWaitlist,
     waitlistFull,
+    waitlistClosed,
+    waitlistClosesAt: waitlistCutoff(item.StartDateTime),
     spotsRemaining: spotsRemaining ?? "",
     isAvailable,
     isCanceled,
@@ -7339,7 +7352,8 @@ if (!classItem) {
   if (maxCapacity > 0 && maxCapacity - totalBooked <= 0) {
     const err = httpError(409, "This class is full.");
     err.bookingCode = "CLASS_FULL";
-    err.canWaitlist = !waitlistAvailability(classItem.TotalBookedWaitlist, classItem.WaitListSize).waitlistFull;
+    err.canWaitlist = !isWaitlistClosed(classItem.StartDateTime) &&
+      !waitlistAvailability(classItem.TotalBookedWaitlist, classItem.WaitListSize).waitlistFull;
     throw err;
   }
 

@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { isWaitlistClosed, waitlistCutoff } from "../src/waitlist.js";
+import { clearEarlyWaitlists, handleWaitlistCutoffRequest } from "../server/waitlistCutoff.mjs";
+
+test("early classes close at 11 PM the night before, others 1 hour before", () => {
+  assert.equal(waitlistCutoff("2027-01-01T06:00:00"), "2026-12-31T23:00");
+  assert.equal(waitlistCutoff("2027-01-04T07:30:00"), "2027-01-03T23:00");
+  assert.equal(waitlistCutoff("2027-01-04T08:00:00"), "2027-01-04T07:00");
+  assert.equal(waitlistCutoff("2027-01-04T18:15:00"), "2027-01-04T17:15");
+  assert.equal(waitlistCutoff("bad"), null);
+  // Winter: Chicago is UTC-6. Summer: UTC-5.
+  assert.equal(isWaitlistClosed("2027-01-05T06:00:00", new Date("2027-01-05T04:59:00Z")), false);
+  assert.equal(isWaitlistClosed("2027-01-05T06:00:00", new Date("2027-01-05T05:00:00Z")), true);
+  assert.equal(isWaitlistClosed("2027-07-06T07:00:00", new Date("2027-07-06T03:59:00Z")), false);
+  assert.equal(isWaitlistClosed("2027-07-06T07:00:00", new Date("2027-07-06T04:00:00Z")), true);
+  assert.equal(isWaitlistClosed("2027-01-05T09:00:00", new Date("2027-01-05T13:59:00Z")), false);
+  assert.equal(isWaitlistClosed("2027-01-05T09:00:00", new Date("2027-01-05T14:00:00Z")), true);
+});
+
+const firstListByKey = (data, key) => data?.[key] || [];
+function studio({ classes, entries, ignoreRemoval = false }) {
+  const calls = [];
+  return {
+    calls,
+    deps: {
+      firstListByKey,
+      getMindbodyActionToken: async () => "token",
+      httpError: (status, message) => Object.assign(new Error(message), { status }),
+      bookingRequest: async (path, { params }) => {
+        calls.push(path);
+        if (path === "/class/classes") return { Classes: classes };
+        if (path === "/class/waitlistentries") return { WaitlistEntries: entries };
+        assert.equal(path, "/class/removefromwaitlist");
+        const gone = params["request.waitlistEntryIds"];
+        calls.removed = gone;
+        if (!ignoreRemoval) entries = entries.filter((entry) => !gone.includes(entry.Id));
+        return {};
+      }
+    }
+  };
+}
+const day = "2027-01-05";
+const classes = [
+  { Id: 1, StartDateTime: `${day}T06:00:00`, TotalBookedWaitlist: 2 },
+  { Id: 2, StartDateTime: `${day}T07:00:00`, TotalBookedWaitlist: 1 },
+  { Id: 3, StartDateTime: `${day}T08:00:00`, TotalBookedWaitlist: 3 },
+  { Id: 4, StartDateTime: `${day}T06:00:00`, TotalBookedWaitlist: 1, IsCanceled: true }
+];
+// Mindbody returning too much must never remove another class's waitlist.
+const entries = [{ Id: 11, ClassId: 1 }, { Id: 12, ClassId: 1 }, { Id: 21, ClassId: 2 }, { Id: 31, ClassId: 3 }, { Id: 99 }];
+const elevenPm = new Date("2027-01-05T05:20:00Z");
+
+test("11 PM job clears only tomorrow's early waitlists", async () => {
+  const { deps, calls } = studio({ classes, entries });
+  assert.deepEqual(await clearEarlyWaitlists(deps, elevenPm), { date: day, classIds: [1, 2], removed: 3, remaining: 0 });
+  assert.deepEqual(calls.removed, [11, 12, 21]);
+  assert.equal(calls.length, 4);
+});
+
+test("11 PM job makes one call when nobody is waitlisted", async () => {
+  const { deps, calls } = studio({ classes: [{ ...classes[0], TotalBookedWaitlist: 0 }, classes[2]], entries });
+  assert.equal((await clearEarlyWaitlists(deps, elevenPm)).removed, 0);
+  assert.equal(calls.length, 1);
+});
+
+test("the UTC run outside 11 PM studio time calls nothing, winter and summer", async () => {
+  for (const [time, runs] of [["2027-01-05T04:10:00Z", false], ["2027-01-05T05:10:00Z", true], ["2027-07-06T04:10:00Z", true], ["2027-07-06T05:10:00Z", false]]) {
+    const { deps, calls } = studio({ classes: [], entries: [] });
+    await clearEarlyWaitlists(deps, new Date(time));
+    assert.equal(calls.length > 0, runs, time);
+  }
+});
+
+test("reports entries Mindbody did not remove", async () => {
+  const { deps } = studio({ classes, entries, ignoreRemoval: true });
+  assert.equal((await clearEarlyWaitlists(deps, elevenPm)).remaining, 3);
+});
+
+test("refuses callers without the cron secret", async () => {
+  const { deps, calls } = studio({ classes, entries });
+  await assert.rejects(handleWaitlistCutoffRequest({ headers: {} }, { setHeader() {} }, deps), { status: 401 });
+  assert.equal(calls.length, 0);
+});

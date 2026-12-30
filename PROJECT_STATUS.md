@@ -6,6 +6,17 @@ Read this file with docs/CHANGE_SAFETY.md before editing. Update it at the end o
 
 Hala (via Rami) still uses the Countdown page to hand out prizes, so it no longer retires on Dec 22. After the challenge, `/api/leaderboard` serves only the saved final standings from Supabase `challenge_final_results` (CDN for a day), never rebuilds from Mindbody, and returns 410 if no saved copy exists. The page loads them once (no polling, no personal `mine=1` lookup). The nav tab and /challenge route are back. Staff breakdown: `/api/leaderboard?audit=1&format=csv` after front desk sign-in (still from the saved copy). Tests: 348/348 pass, build passes; local browser check shows Final standings and one API request. Supersedes PR #37 (remove the page), which should not be merged. App: no app change needed (the app has no challenge page that we know of).
 
+## Waitlists close 1 hour before class, 11 PM the night before for 6 and 7 AM — 2026-12-30 (PR open, not merged)
+- Owner: Claude, branch claude/project-thread-8jlc49, based on main 114529c. Ask: Hala via Rami. Merging needs Rami's go; merging also switches on the nightly job.
+- Why code is needed: Mindbody moves people off the waitlist itself, and its Waitlist Lock Window is one number for all classes (Mindbody's Booking & Sign-in Policies article). It was read as 60 minutes on 2026-12-06; not re-read on 12-30 (Mindbody was signed out).
+- Change: src/waitlist.js holds the cutoff rule (class starts before 8 AM: 11 PM the night before; otherwise 1 hour before). join-waitlist returns 409 WAITLIST_CLOSED after it, /api/mindbody/classes returns canWaitlist false and status "Full" plus new waitlistClosed and waitlistClosesAt, /schedule shows "Waitlist Closed", and the join message states the cutoff. Open spots can still be booked.
+- Nightly job: /api/cron/waitlist-cutoff (server/waitlistCutoff.mjs) removes everyone from tomorrow's early-class waitlists so Mindbody has nobody to add. Scheduled at 04:00 and 05:00 UTC; only the run in the 11 PM Chicago hour acts, so it follows daylight saving.
+- Setup: CRON_SECRET must be set in Vercel or the job answers 401 and does nothing. On Vercel's Hobby plan a cron can run any time within its hour (11:00 to 11:59 PM); on Pro it runs at 11:00.
+- Cost: 1 Mindbody call on a quiet night, 4 when an early class has a waitlist (a token call may be added): about a cent a night at $0.002 each.
+- Not covered: someone joining an early waitlist in Mindbody's own app after the job has run can still be auto-added. Whether Mindbody notifies people removed this way is unknown.
+- Checks: npm test 357/357 (new tests/waitlist-cutoff.test.mjs; three older waitlist/booking tests now use a fixed clock because their mock classes were in the past), npm run build passes, built /schedule with a mocked API at 390px and 1280px. Nothing was run against live Mindbody.
+- App impact: yes, prompt in the PR.
+
 ## Signup page styling, /join and /sms — 2026-12-29 (PR open, not merged)
 - Owner: Claude, branch claude/project-thread-0cn2rz, based on main d567c87. Rami sent a screenshot of /join and asked for the styling to be fixed. Merging needs Rami's go.
 - Cause: the later .section rule overrode .sms-signup-page, so the dark band stopped at the content width (white strips at the sides) and a full-height minimum left empty space around the card. /sms had the same problem.
